@@ -161,6 +161,51 @@ body.hist #map{display:none}body.hist #histpage{display:block}
 .hv .m{white-space:pre-wrap;margin-top:2px}
 .hv mark{background:#ffe58a;padding:0}
 .hmore{display:block;margin:10px auto}
+/* 予定（カレンダー） */
+#calpage{display:none;flex:1;overflow:auto;background:var(--panel)}
+body.cal #map{display:none}body.cal #calpage{display:block}
+/* 予定タブでは地図用の絞り込みを隠す（スマホで場所を取るので） */
+body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #moto,body.cal #worker,body.cal #q,body.cal #addsite{display:none}
+.tabs .bdg{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:#d64541;color:#fff;font-size:10px;font-style:normal;text-align:center;margin-left:4px;padding:0 4px;font-weight:700}
+.cbar{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cbar b{font-size:15px;margin:0 6px}
+.tg{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;user-select:none;background:#fff}
+.tg.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.cpend{margin:8px 10px;border:1px solid #e7b9b6;background:#fff5f4;border-radius:10px;padding:8px 10px}
+.cpend .pr{display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid #f1d6d4;flex-wrap:wrap}
+.cpend .pr .x{flex:1;min-width:150px;cursor:pointer}
+.mgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid var(--line)}
+.mh{text-align:center;font-size:11px;color:var(--muted);border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:3px 0}
+.mc{min-height:84px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:2px;display:flex;flex-direction:column;gap:2px;cursor:pointer;overflow:hidden}
+.mc.om{background:#f7f5f0}.mc.om .dn{opacity:.45}
+.mc .dn{font-size:12px;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%}
+.mc.td .dn{background:var(--acc);color:#fff!important;font-weight:700}
+.sat{color:#2f6fba}.sun{color:#d64541}
+.mc .more{font-size:10px;color:var(--muted)}
+.ec{background:var(--c,#2f6fba);color:#fff;border:1px solid var(--c,#2f6fba);border-radius:4px;padding:0 4px;font-size:11px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ec.pend{background:#fff;color:var(--c,#2f6fba);border-style:dashed}
+.ec.no{text-decoration:line-through;opacity:.5}
+.ec.sd{background:#f1ecf8;color:#5b3f86;border-color:#d9cdea}
+.wwrap{overflow:auto}
+.wt{border-collapse:collapse;width:100%;min-width:760px;table-layout:fixed}
+.wt th,.wt td{border:1px solid var(--line);padding:3px;vertical-align:top;font-size:12px}
+.wt thead th{background:#ece9df;font-weight:600;position:sticky;top:0}
+.wt th.nm{width:68px;position:sticky;left:0;background:var(--panel);z-index:1;vertical-align:middle}
+.wt thead th.nm{background:#ece9df;z-index:2}
+.wt th.td{background:var(--acc);color:#fff}
+.wt td{height:54px;cursor:pointer}
+.wt td .ec{margin-bottom:2px;white-space:normal}
+.dayev{border-left:4px solid var(--c,#2f6fba);padding:4px 10px;cursor:pointer}
+.dayev small{display:block;color:var(--muted)}
+.dayev.no b{text-decoration:line-through;opacity:.6}
+.mems{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.mems label{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:13px;display:inline-flex;gap:5px;align-items:center}
+.cols{display:flex;gap:8px;margin-bottom:8px}
+.cols span{width:26px;height:26px;border-radius:50%;cursor:pointer;border:3px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.cols span.on{box-shadow:0 0 0 2px var(--fg)}
+.ans button.on{background:var(--acc);color:#fff}
+.sev{padding:4px 0;border-bottom:1px solid var(--line);cursor:pointer}
+@media(min-width:900px){.mc{min-height:112px}}
 /* 管理用：ほかの人の見え方 */
 #viewas,#vabar{display:none}body.realadmin #viewas{display:inline-block}
 body.viewas #vabar{display:flex}
@@ -221,7 +266,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 
 <header>
   <h1>現場マップ<small id="impinfo" class="imp"></small></h1>
-  <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span><span data-t="hist">履歴</span></div>
+  <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span><span data-t="hist">履歴</span><span data-t="cal">予定</span></div>
   <span class="chip" data-c="赤"><i class="dot" style="background:var(--red)"></i>60日 <b></b></span>
   <span class="chip" data-c="黄"><i class="dot" style="background:var(--yel)"></i>90日 <b></b></span>
   <span class="chip" data-c="青"><i class="dot" style="background:var(--blu)"></i>120日 <b></b></span>
@@ -246,6 +291,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 <div id="pickbar"><span>地図をタップして位置を決めてください</span><button id="pickcancel">やめる</button></div>
 <div id="listpage"></div>
 <div id="histpage"></div>
+<div id="calpage"></div>
 
 <div id="sheet">
   <div class="hd"><div class="t" id="s_title"></div><button class="close" id="s_close">×</button></div>
@@ -419,7 +465,7 @@ function build() {
   $('#impinfo').textContent = DATA.importedAt ? `Excel取込 ${fmtShort(DATA.importedAt)}` : '';
   $('#impinfo').title = DATA.excelAt ? `取り込んだExcelの更新日時：${fmtShort(DATA.excelAt)}（毎晩サーバーから複製、翌朝取り込み）` : '';
   document.querySelectorAll('.chip[data-c]').forEach(ch => ch.querySelector('b').textContent = DATA.sitesX.filter(s => s.cat === ch.dataset.c).length);
-  render(); renderHist();
+  render(); renderHist(); renderCal();
   if (curSite && !isEditing()) openSite(curSite);
 }
 const splitW = v => String(v || '').split(/[、,，・\s]+/).filter(Boolean);
@@ -518,6 +564,9 @@ function showTab(t) {
   if (t !== 'map') cancelPick();
   document.body.classList.toggle('list', t === 'list');
   document.body.classList.toggle('hist', t === 'hist');
+  document.body.classList.toggle('cal', t === 'cal');
+  if (t === 'cal') renderCal();
+  setHH();
   if (t === 'list') setMB();
   document.querySelectorAll('.tabs span').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   if (t === 'map') setTimeout(() => map.invalidateSize(), 50);
@@ -557,6 +606,199 @@ function renderHist() {
   $('#histpage').querySelectorAll('[data-s]').forEach(el => el.onclick = () => openSite(el.dataset.s));
 }
 
+// ===== 予定（2026-12-22〜） =====
+// 予定は各自が入れる。参加者＝アカウントの名前。月表示と、人ごとの週表示（差配表）。
+// 自分が参加者で、ほかの人が入れた・まだ答えていない・これからの予定が「回答待ち」（タブに件数）
+const ECOL = ['#2f6fba', '#3d9a5b', '#e0a82e', '#d64541', '#8e6bb8', '#6c6f66'];
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+const p2 = n => String(n).padStart(2, '0');
+const ymdOf = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const dateOf = s => new Date(s + 'T00:00:00');
+const addDays = (s, n) => { const d = dateOf(s); d.setDate(d.getDate() + n); return ymdOf(d); };
+const fmtD = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}（${WD[dateOf(s).getDay()]}）`;
+const myName = () => (DATA && (DATA.viewAs || DATA.me)) || '';
+let calView = store.get('calview') === 'week' ? 'week' : 'month', calDay = ymdOf(new Date());
+let calMine = store.get('calmine') === '1', calSites = store.get('calsites') !== '0';
+const calHidden = () => { try { return JSON.parse(store.get('calhide') || '[]'); } catch (e) { return []; } };
+function evList() {
+  return ((DATA && DATA.events) || []).map(e => ({ ...e, d1: dPart(e['開始']), d2: dPart(e['終了']),
+    t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {} }));
+}
+const siteLabel = n => { const s = (DATA.sitesX || []).find(x => x['現場名'] === n); return s ? (s.alias || n) : n; };
+const evTitle = e => e['件名'] || siteLabel(e['現場名']) || '（件名なし）';
+const evMine = e => e.mem.includes(myName());
+const evPending = e => evMine(e) && e['作成者'] !== myName() && !e.ans[myName()] && e.d2 >= ymdOf(new Date());
+const evWhen = e => fmtD(e.d1) + (e.t1 ? ` ${e.t1}${e.t2 && (e.t2 !== e.t1 || e.d2 !== e.d1) ? '〜' + (e.d2 !== e.d1 ? fmtD(e.d2) + ' ' : '') + e.t2 : ''}` : (e.d2 !== e.d1 ? '〜' + fmtD(e.d2) : ''));
+// 物件の消検日・建確日（日付まで入っているものだけ）を予定と一緒に出す
+function siteDates() {
+  const out = []; if (!calSites) return out;
+  (DATA.sitesX || []).forEach(s => [['消検', '消検日'], ['建確', '建築確認検査日']].forEach(([lb, k]) => {
+    const v = (s.ex || {})[k]; if (v) out.push({ kind: 'site', site: s['現場名'], d1: dPart(v), d2: dPart(v), t1: tPart(v), label: `${lb} ${s.alias || s['現場名']}` });
+  }));
+  return out;
+}
+const evChip = (e, d) => e.kind === 'site'
+  ? `<div class="ec sd" data-site="${esc(e.site)}" title="${esc(e.label)}">${e.t1 ? e.t1 + ' ' : ''}${esc(e.label)}</div>`
+  : `<div class="ec${e.ans[myName()] === 'no' ? ' no' : ''}${evPending(e) ? ' pend' : ''}" data-ev="${e.id}" style="--c:${esc(e['色'] || ECOL[0])}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}</div>`;
+function renderCal() {
+  if (!DATA || !$('#calpage')) return;
+  const evs = evList(), today = ymdOf(new Date()), sds = siteDates(), mine = myName();
+  const pend = evs.filter(evPending);
+  const tab = document.querySelector('.tabs span[data-t="cal"]'); if (tab) tab.innerHTML = '予定' + (pend.length ? `<i class="bdg">${pend.length}</i>` : '');
+  if (!document.body.classList.contains('cal')) return; // 見ていないときは件数だけ
+  const byT = (x, y) => (x.t1 || '').localeCompare(y.t1 || '');
+  const dayItems = (d, who) => evs.filter(e => e.d1 <= d && d <= e.d2 && (who ? e.mem.includes(who) : (!calMine || evMine(e)))).sort(byT);
+  const dcls = d => { const w = dateOf(d).getDay(); return w === 0 ? ' sun' : w === 6 ? ' sat' : ''; };
+  const w0 = store.get('calw0') === '0' ? 0 : 1; // 週の始まり（1＝月曜）
+  const weekStart = d => addDays(d, -((dateOf(d).getDay() - w0 + 7) % 7));
+  let body = '', ttl = '';
+  if (calView === 'month') {
+    const first = calDay.slice(0, 8) + '01', mon = calDay.slice(0, 7), max = innerWidth < 700 ? 3 : 4;
+    ttl = `${+mon.slice(0, 4)}年${+mon.slice(5, 7)}月`;
+    let d = weekStart(first); const cells = [];
+    for (let i = 0; i < 42; i++) {
+      if (i >= 35 && d.slice(0, 7) !== mon && i % 7 === 0) break; // 6週目が翌月だけなら出さない
+      const its = dayItems(d).concat(sds.filter(x => x.d1 === d));
+      cells.push(`<div class="mc${d.slice(0, 7) !== mon ? ' om' : ''}${d === today ? ' td' : ''}" data-d="${d}"><div class="dn${dcls(d)}">${+d.slice(8, 10)}</div>` +
+        its.slice(0, its.length > max ? max - 1 : max).map(e => evChip(e, d)).join('') + (its.length > max ? `<div class="more">他${its.length - (max - 1)}件</div>` : '') + '</div>');
+      d = addDays(d, 1);
+    }
+    body = `<div class="mgrid">${[0, 1, 2, 3, 4, 5, 6].map(i => { const w = (w0 + i) % 7; return `<div class="mh${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}">${WD[w]}</div>`; }).join('')}${cells.join('')}</div>`;
+  } else {
+    const st = weekStart(calDay), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(st, i)), hid = calHidden();
+    ttl = `${+st.slice(5, 7)}/${+st.slice(8, 10)}〜${+days[6].slice(5, 7)}/${+days[6].slice(8, 10)}`;
+    let names = (DATA.members || []).map(m => m.name).filter(n => !hid.includes(n));
+    if (calMine) names = names.filter(n => n === mine);
+    if (names.includes(mine)) names = [mine, ...names.filter(n => n !== mine)]; // 自分を一番上に
+    body = `<div class="wwrap"><table class="wt"><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === today ? 'td' : dcls(d).trim()}">${+d.slice(5, 7)}/${+d.slice(8, 10)}（${WD[dateOf(d).getDay()]}）</th>`).join('')}</tr></thead><tbody>` +
+      names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>`).join('') +
+      (calSites ? `<tr><th class="nm">検査日</th>${days.map(d => `<td data-d="${d}">${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
+      `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（「表示する人」で選んでください）</div>'}`;
+  }
+  $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
+    `<span class="tg${calView === 'month' ? ' on' : ''}" data-v="month">月</span><span class="tg${calView === 'week' ? ' on' : ''}" data-v="week">週（人別）</span>` +
+    `<span class="tg${calMine ? ' on' : ''}" id="c_mine" title="自分が参加者の予定だけ">自分だけ</span><span class="tg${calSites ? ' on' : ''}" id="c_sites" title="物件の消検日・建確日を一緒に出す">検査日</span>` +
+    (calView === 'week' && !WORKER ? '<span class="tg" id="c_who">表示する人</span>' : '') +
+    `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
+    (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + body;
+  const pg = $('#calpage'), step = n => { if (calView === 'month') { const d = dateOf(calDay.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); calDay = ymdOf(d); } else calDay = addDays(calDay, 7 * n); renderCal(); };
+  $('#c_prev').onclick = () => step(-1); $('#c_next').onclick = () => step(1);
+  $('#c_today').onclick = () => { calDay = today; renderCal(); };
+  pg.querySelectorAll('.tg[data-v]').forEach(x => x.onclick = () => { calView = x.dataset.v; store.set('calview', calView); renderCal(); });
+  $('#c_mine').onclick = () => { calMine = !calMine; store.set('calmine', calMine ? '1' : '0'); renderCal(); };
+  $('#c_sites').onclick = () => { calSites = !calSites; store.set('calsites', calSites ? '1' : '0'); renderCal(); };
+  if ($('#c_who')) $('#c_who').onclick = openCalWho;
+  $('#c_add').onclick = () => openEvent(null, { date: calView === 'month' && calDay.slice(0, 7) !== today.slice(0, 7) ? calDay : today });
+  pg.querySelectorAll('.cpend [data-a]').forEach(b => b.onclick = () => answerEv(+b.dataset.id, b.dataset.a));
+  pg.querySelectorAll('.cpend .x').forEach(x => x.onclick = () => openEvent(+x.dataset.ev));
+  // 月：スマホはマスのどこを押してもその日の一覧。PCは予定を押せばその予定
+  pg.querySelectorAll('.mc').forEach(c => c.onclick = ev => {
+    const ch = ev.target.closest('.ec');
+    if (ch && innerWidth >= 700) { if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openSite(ch.dataset.site); return; }
+    openDay(c.dataset.d);
+  });
+  pg.querySelectorAll('.wt td').forEach(c => c.onclick = ev => {
+    const ch = ev.target.closest('.ec');
+    if (ch) { if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openSite(ch.dataset.site); return; }
+    openEvent(null, { date: c.dataset.d, members: c.dataset.m ? [c.dataset.m] : null });
+  });
+}
+// その日の予定の一覧
+function openDay(d) {
+  flushFlags(); cancelPick(); curSite = null;
+  const its = evList().filter(e => e.d1 <= d && d <= e.d2 && (!calMine || evMine(e))).sort((x, y) => (x.t1 || '').localeCompare(y.t1 || '')), sds = siteDates().filter(x => x.d1 === d);
+  $('#s_title').innerHTML = `${fmtD(d)}の予定<small>${its.length}件${sds.length ? `／検査日 ${sds.length}件` : ''}</small>`;
+  $('#s_body').innerHTML = `<div class="sec">${its.map(e => `<div class="dayev${e.ans[myName()] === 'no' ? ' no' : ''}" data-ev="${e.id}" style="--c:${esc(e['色'] || ECOL[0])};margin-bottom:8px"><b>${esc(evTitle(e))}</b>${evPending(e) ? ' <span class="tag" style="background:#fde8e7;color:#b3261e">回答待ち</span>' : ''}` +
+    `<small>${e.t1 ? `${e.d1 === d ? e.t1 : ''}〜${e.d2 === d ? e.t2 : ''}` : '終日'}${e.d1 !== e.d2 ? `（${fmtD(e.d1)}〜${fmtD(e.d2)}）` : ''}　${esc(e.mem.join('、'))}</small>` +
+    `${e['現場名'] && e['件名'] ? `<small>物件：${esc(siteLabel(e['現場名']))}</small>` : ''}${e['場所'] ? `<small>場所：${esc(e['場所'])}</small>` : ''}${e['メモ'] ? `<small style="white-space:pre-wrap">${esc(e['メモ'])}</small>` : ''}</div>`).join('') || '<div class="gps">予定はありません</div>'}` +
+    sds.map(x => `<div class="dayev" data-site="${esc(x.site)}" style="--c:#8e6bb8;margin-bottom:8px"><b>${esc(x.label)}</b><small>${x.t1 || '時刻なし'}　物件の検査日</small></div>`).join('') +
+    `<div class="row" style="justify-content:flex-end"><button class="btn" id="d_add">＋この日に予定を入れる</button></div></div>`;
+  $('#sheet').classList.add('open');
+  $('#d_add').onclick = () => openEvent(null, { date: d });
+  $('#s_body').querySelectorAll('[data-ev]').forEach(x => x.onclick = () => openEvent(+x.dataset.ev));
+  $('#s_body').querySelectorAll('[data-site]').forEach(x => x.onclick = () => openSite(x.dataset.site));
+}
+// 予定の登録・変更。id なしは新規（init：date / members / site）
+function openEvent(id, init) {
+  flushFlags(); cancelPick(); curSite = null; init = init || {};
+  const e = id ? evList().find(x => x.id === id) : null; if (id && !e) { toast('その予定は見つかりません'); return; }
+  const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine);
+  const d0 = init.date || ymdOf(new Date());
+  const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: e['色'] || ECOL[0] }
+    : { title: '', site: init.site || '', all: true, d1: d0, d2: d0, t1: '08:00', t2: '17:00', mem: init.members || [mine], place: '', memo: '', color: ECOL[0] };
+  const mark = n => e ? (e.ans[n] === 'yes' ? ' ✓' : e.ans[n] === 'no' ? ' ✕' : '') : '';
+  const names = [...new Set([...(DATA.members || []).map(m => m.name), ...v.mem])];
+  const siteObj = v.site ? (DATA.sitesX || []).find(x => x['現場名'] === v.site) : null;
+  $('#s_title').innerHTML = `${e ? esc(evTitle(e)) : '予定を入れる'}<small>${e ? esc(evWhen(e)) : ''}</small>`;
+  $('#s_body').innerHTML =
+    (e && evMine(e) && !DATA.viewAs ? `<div class="sec ans"><h3>自分の回答${evPending(e) ? '（まだ答えていません）' : ''}</h3><div class="row">${[['yes', '参加'], ['', '未定'], ['no', '不参加']].map(([a, t]) => `<button class="btn sub${(e.ans[mine] || '') === a ? ' on' : ''}" data-a="${a}">${t}</button>`).join('')}</div></div>` : '') +
+    `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
+    <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
+    ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
+    <div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div>
+    <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><input type="time" id="ev_t1" value="${v.t1 || '08:00'}"></div>
+    <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><input type="time" id="ev_t2" value="${v.t2 || '17:00'}"></div>
+    <div class="gps" style="margin-bottom:3px">参加者${e ? '（✓参加 ✕不参加）' : ''}</div>
+    ${WORKER ? `<div style="margin-bottom:8px">${v.mem.map(n => esc(n) + mark(n)).join('、')}</div>` : `<div class="mems">${names.map(n => `<label><input type="checkbox" value="${esc(n)}"${v.mem.includes(n) ? ' checked' : ''}>${esc(n)}${mark(n)}</label>`).join('')}</div>`}
+    <label class="fl2">場所<input class="f" id="ev_place" maxlength="200" value="${esc(v.place)}"></label>
+    <label class="fl2">メモ<textarea id="ev_memo" maxlength="2000" rows="3">${esc(v.memo)}</textarea></label>
+    <div class="gps" style="margin-bottom:3px">色</div><div class="cols">${ECOL.map(c => `<span data-c="${c}" class="${c === v.color ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div>
+    ${can ? `<div class="row" style="justify-content:space-between">${e ? '<button class="btn sub danger" id="ev_del">削除</button>' : '<span></span>'}<button class="btn" id="ev_save">保存</button></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : 'ほかの人が入れた予定は見るだけです（回答はできます）'}</div>`}
+    ${e ? `<div class="gps" style="margin-top:6px">作成 ${esc(e['作成者'])} ${esc(String(e['作成日時'] || '').slice(0, 16).replace('T', ' '))}${e['更新日時'] && e['更新日時'] !== e['作成日時'] ? `／更新 ${esc(e['更新者'])} ${esc(String(e['更新日時']).slice(0, 16).replace('T', ' '))}` : ''}</div>` : ''}</div>`;
+  $('#sheet').classList.add('open');
+  const B = $('#s_body'), tog = () => { const a = $('#ev_all').checked; $('#ev_t1').style.display = $('#ev_t2').style.display = a ? 'none' : ''; };
+  tog(); $('#ev_all').onchange = tog;
+  $('#ev_d1').onchange = () => { if ($('#ev_d2').value < $('#ev_d1').value) $('#ev_d2').value = $('#ev_d1').value; };
+  B.querySelectorAll('.cols span').forEach(x => x.onclick = () => { if (!can) return; B.querySelectorAll('.cols span').forEach(y => y.classList.toggle('on', y === x)); });
+  if ($('#ev_open')) $('#ev_open').onclick = ev => { ev.preventDefault(); openSite(v.site); };
+  B.querySelectorAll('.ans [data-a]').forEach(b => b.onclick = () => answerEv(e.id, b.dataset.a, true));
+  if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea').forEach(el => (el.disabled = true)); return; }
+  $('#ev_save').onclick = async () => {
+    const all = $('#ev_all').checked, d1 = $('#ev_d1').value, d2 = $('#ev_d2').value || d1, site = $('#ev_site').value.trim();
+    if (!d1) { toast('開始の日付を入れてください'); return; }
+    if (site && !(DATA.sitesX || []).some(s => s['現場名'] === site)) { toast('物件は候補から選んでください（なければ空に）'); return; }
+    const t1 = all ? '00:00' : ($('#ev_t1').value || '00:00'), t2 = all ? '00:00' : ($('#ev_t2').value || t1);
+    const col = B.querySelector('.cols span.on');
+    const btn = $('#ev_save'); btn.disabled = true;
+    try {
+      await post({ action: 'saveEvent', id: e ? e.id : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
+        members: WORKER ? [] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '' });
+      toast('予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
+    } catch (err) { toast(err.message); btn.disabled = false; }
+  };
+  if ($('#ev_del')) $('#ev_del').onclick = async () => {
+    if (!confirm(`「${evTitle(e)}」を削除しますか？（参加者全員の予定から消えます）`)) return;
+    try { await post({ action: 'deleteEvent', id: e.id }); toast('削除しました'); $('#sheet').classList.remove('open'); await load(true); } catch (err) { toast(err.message); }
+  };
+}
+async function answerEv(id, ans, reopen) {
+  try { await post({ action: 'answerEvent', id, ans }); toast(ans === 'yes' ? '参加で答えました' : ans === 'no' ? '不参加で答えました' : '未定に戻しました'); await load(true); if (reopen) openEvent(id); }
+  catch (err) { toast(err.message); }
+}
+// 週（人別）に並べる人を選ぶ（この端末で覚える）
+function openCalWho() {
+  flushFlags(); cancelPick(); curSite = null;
+  const hid = calHidden();
+  $('#s_title').innerHTML = '表示する人<small>週（人別）に並べる人。この端末で覚えます</small>';
+  $('#s_body').innerHTML = `<div class="sec"><div class="mems">${(DATA.members || []).map(m => `<label><input type="checkbox" value="${esc(m.name)}"${hid.includes(m.name) ? '' : ' checked'}>${esc(m.name)}</label>`).join('')}</div>
+    <div class="row" style="justify-content:space-between"><label style="font-size:13px"><input type="checkbox" id="cw_sun"${store.get('calw0') === '0' ? ' checked' : ''}> 週を日曜から始める</label><button class="btn" id="cw_ok">決定</button></div></div>`;
+  $('#sheet').classList.add('open');
+  $('#cw_ok').onclick = () => {
+    store.set('calhide', JSON.stringify([...$('#s_body').querySelectorAll('.mems input:not(:checked)')].map(x => x.value)));
+    store.set('calw0', $('#cw_sun').checked ? '0' : '1'); $('#sheet').classList.remove('open'); renderCal();
+  };
+}
+// 物件の詳細に出す「この物件の予定」
+function siteEvHtml(s) {
+  const t = ymdOf(new Date()), l = evList().filter(e => e['現場名'] === s['現場名'] && e.d2 >= t);
+  return `<div class="sec"><h3>予定${l.length ? ` ${l.length}件` : ''}</h3>${l.slice(0, 8).map(e => `<div class="sev" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e.mem.join('、'))}</small></div>`).join('') || '<div class="gps">これからの予定はありません</div>'}` +
+    `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sub sm" id="x_addev">＋この物件の予定</button></div></div>`;
+}
+function bindSiteEv(s) {
+  $('#x_addev').onclick = () => openEvent(null, { site: s['現場名'] });
+  $('#s_body').querySelectorAll('.sev').forEach(x => x.onclick = () => openEvent(+x.dataset.ev));
+}
+
 // ===== 物件シート =====
 function gpsText() {
   if (!myPos) return '位置情報：取得中…';
@@ -584,6 +826,7 @@ function openSite(name) {
     <div class="kv" style="margin-top:8px"><b>消検</b><span>${dueTxt}</span>${ex['建築確認検査日'] ? `<b>建確</b><span>${esc(fmtDT(ex['建築確認検査日']))}</span>` : ''}<b>住所</b><span>${esc(s['住所']) || '未設定'}${s['要確認'] ? ` <span style="color:var(--red)">⚠${esc(s['要確認'])}</span>` : ''}</span>${fireFor(s['住所']) ? `<b>所轄</b><span>${fireFor(s['住所']).name}（<a href="tel:${fireFor(s['住所']).tel}">${fireFor(s['住所']).tel}</a>）</span>` : ''}${s['注意点'] ? `<b>注意点</b><span>${esc(s['注意点'])}</span>` : ''}${ex['工事進捗メモ'] ? `<b>工事進捗</b><span>${esc(ex['工事進捗メモ'])}</span>` : ''}</div>
     <div class="flags" id="flags" style="margin-top:8px">${flags}</div><div class="gps flagnote" style="margin-top:3px">タップで 空→〇→／→△ と切り替わります（青枠＝アプリで変えたもの）</div></div>
   <div class="row" style="gap:6px">${s['手入力'] ? '<span class="tag">アプリで追加</span>' : ''}<button class="btn sub sm" id="x_edit">編集</button>${s['手入力'] ? '<button class="btn sub sm danger" id="x_del">削除</button>' : ''}<button class="btn sub sm" id="x_loc">${s.lat == null ? '位置を設定' : '位置を直す'}</button></div>
+  ${siteEvHtml(s)}
   <div class="sec" id="dwsec"><h3>図面（PDF）${s.drawings.length ? ` ${s.drawings.length}件` : ''}</h3>
     <div class="dwlist">${s.drawings.map(x => `<div class="dw"><a href="#" data-id="${esc(x['ファイルID'])}" class="dwopen">📄 ${esc(x['ファイル名'])}</a><small>${esc(x['サイズKB'])}KB・${esc(String(x['登録日時']).slice(5, 10).replace('-', '/'))} ${esc(x['登録者'])}</small><button class="del dwdel" data-id="${esc(x['ファイルID'])}" data-n="${esc(x['ファイル名'])}">削除</button></div>`).join('') || '<div class="gps">まだありません</div>'}</div>
     <label class="dwdrop" id="dwdrop">PDFをここにドロップ（またはタップして選ぶ）<input type="file" id="dwfile" accept="application/pdf,.pdf" multiple hidden></label>
@@ -610,6 +853,7 @@ function openSite(name) {
   $('#x_loc').onclick = () => openForm('loc', s);
   bindFlags(s);
   bindDrawings(s);
+  bindSiteEv(s);
   $('#x_edit').onclick = () => openForm('edit', s); // Excelの物件も編集できる（アプリの値はExcelでその欄が変わるまで優先）
   if (s['手入力']) $('#x_del').onclick = () => delSite(s);
   // 訪問履歴の削除ボタンだけ（図面の削除ボタンも class="del" なので、.hist で絞らないと図面の削除が効かなくなる）
