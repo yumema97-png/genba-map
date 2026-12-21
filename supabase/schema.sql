@@ -61,6 +61,16 @@ create table if not exists drawings (
   "登録日時" timestamp, "登録者" text not null default ''
 );
 
+-- 予定（2026-12-22〜）。参加者＝アカウントの名前。回答＝{"名前":"yes"|"no"}。終日のときは開始・終了とも 00:00
+create table if not exists events (
+  id bigserial primary key, "件名" text not null default '', "開始" timestamp not null, "終了" timestamp not null, "終日" boolean not null default false,
+  "参加者" text[] not null default '{}', "現場名" text not null default '', "場所" text not null default '', "メモ" text not null default '',
+  "色" text not null default '', "回答" jsonb not null default '{}',
+  "作成者" text not null default '', "作成日時" timestamp, "更新者" text not null default '', "更新日時" timestamp
+);
+create index if not exists events_start on events ("開始");
+alter table events enable row level security;
+
 alter table cfg enable row level security;
 alter table accounts enable row level security;
 alter table sites enable row level security;
@@ -185,6 +195,14 @@ begin
     'extra', (select coalesce(jsonb_agg(to_jsonb(e)), '[]') from extra e where r <> 'worker' or e."現場名" = any(mine)),
     'visits', (select coalesce(jsonb_agg(to_jsonb(v) - 'id' order by v.id), '[]') from visits v where r <> 'worker' or v."現場名" = any(mine)),
     'drawings', (select coalesce(jsonb_agg(to_jsonb(d) order by d."登録日時"), '[]') from drawings d where r <> 'worker' or d."現場名" = any(mine)),
+    -- 予定：社内は全部、外注は自分が参加者か自分で作ったものだけ。古いもの（終わって400日超）は返さない
+    'events', (select coalesce(jsonb_agg(to_jsonb(e) order by e."開始", e.id), '[]') from events e
+               where e."終了" > _now() - interval '400 days'
+                 and (r <> 'worker' or (a ->> 'name') = any(e."参加者") or e."作成者" = (a ->> 'name'))),
+    -- 予定の参加者に選べる人（外注には自分だけ）
+    'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
+                 order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '')
+               else jsonb_build_array(jsonb_build_object('name', a ->> 'name', 'kind', 'worker')) end,
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
     'updated', to_jsonb(_now()),
@@ -251,6 +269,7 @@ create or replace function act(p_pw text, p_user text, p_action text, p_body jso
 declare
   a jsonb := _auth_try(p_pw); r text := a ->> 'role'; b jsonb := coalesce(p_body, '{}'); u text := coalesce(a ->> 'name', ''); -- 記録者はアカウントの名前（p_user は使わない）
   site text := _t(b, 'site'); k text; v text; e text; f jsonb; in_excel boolean; is_manual boolean; n int; nm text; addr text; kind text;
+  ev events%rowtype; mem text[]; t1 timestamp; t2 timestamp; eid bigint; moved boolean;
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
@@ -259,9 +278,11 @@ begin
     return jsonb_build_object('ok', false, 'error', '管理用のアカウントで入ったときだけ使えます');
   end if;
   if r = 'worker' then
-    if p_action not in ('visit', 'deleteVisit') then return jsonb_build_object('ok', false, 'error', 'この操作はできません（業務部に頼んでください）'); end if;
+    if p_action not in ('visit', 'deleteVisit', 'saveEvent', 'deleteEvent', 'answerEvent') then return jsonb_build_object('ok', false, 'error', 'この操作はできません（業務部に頼んでください）'); end if;
     u := a ->> 'name';
-    if not exists (select 1 from all_sites_j() s where s.n = site and (a ->> 'worker') = any(_split(s.j ->> '職人'))) then
+    -- 予定は物件なしでも作れる。物件を付けるときだけ担当かどうかを見る
+    if (p_action in ('visit', 'deleteVisit') or (p_action = 'saveEvent' and site <> ''))
+       and not exists (select 1 from all_sites_j() s where s.n = site and (a ->> 'worker') = any(_split(s.j ->> '職人'))) then
       return jsonb_build_object('ok', false, 'error', '担当の物件ではありません');
     end if;
     if p_action = 'deleteVisit' and _t(b, 'by') <> u then return jsonb_build_object('ok', false, 'error', '自分の記録だけ削除できます'); end if;
@@ -395,6 +416,53 @@ begin
     delete from accounts where "名前" = _t(b, 'name');
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '見つかりません'); end if;
+    return jsonb_build_object('ok', true);
+
+  -- ===== 予定（2026-12-22〜） =====
+  elsif p_action = 'saveEvent' then
+    eid := nullif(_t(b, 'id'), '')::bigint;
+    nm := _t(b, 'title'); t1 := _ts(b, 'start'); t2 := coalesce(_ts(b, 'end'), t1);
+    if t1 is null then return jsonb_build_object('ok', false, 'error', '開始の日付を入れてください'); end if;
+    if t2 < t1 then return jsonb_build_object('ok', false, 'error', '終了が開始より前になっています'); end if;
+    if t2 > t1 + interval '366 days' then return jsonb_build_object('ok', false, 'error', '期間が長すぎます（1年まで）'); end if;
+    if nm = '' and site = '' then return jsonb_build_object('ok', false, 'error', '件名を入れてください（物件を選べば空でもかまいません）'); end if;
+    if length(nm) > 100 or length(_t(b, 'place')) > 200 or length(_t(b, 'memo')) > 2000 then return jsonb_build_object('ok', false, 'error', '文字が長すぎます'); end if;
+    if site <> '' and not exists (select 1 from all_sites_j() s where s.n = site) then return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site); end if;
+    select coalesce(array_agg(distinct x), '{}') into mem
+      from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
+      where exists (select 1 from accounts where "名前" = x);
+    if r = 'worker' or cardinality(mem) = 0 then mem := array[u]; end if; -- 外注は自分の予定だけ
+    v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
+    if eid is null then
+      insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時")
+      values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now())
+      returning id into eid;
+    else
+      select * into ev from events where id = eid;
+      if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
+      if r = 'worker' and ev."作成者" <> u then return jsonb_build_object('ok', false, 'error', '自分で作った予定だけ変えられます'); end if;
+      moved := ev."開始" <> t1 or ev."終了" <> t2;
+      -- 日時が変わったら、ほかの人の回答は取り消す（もう一度答えてもらう）。参加者から外れた人の回答も消す
+      update events set "件名" = nm, "開始" = t1, "終了" = t2, "終日" = coalesce((b ->> 'allday')::boolean, false), "参加者" = mem,
+        "現場名" = site, "場所" = _t(b, 'place'), "メモ" = _t(b, 'memo'), "色" = v, "更新者" = u, "更新日時" = _now(),
+        "回答" = (select coalesce(jsonb_object_agg(q.key, q.value), '{}'::jsonb) from jsonb_each(ev."回答") q where q.key = any(mem) and (not moved or q.key = u))
+      where id = eid;
+    end if;
+    return jsonb_build_object('ok', true, 'id', eid);
+
+  elsif p_action = 'deleteEvent' then
+    eid := nullif(_t(b, 'id'), '')::bigint;
+    delete from events where id = eid and (r <> 'worker' or "作成者" = u);
+    get diagnostics n = row_count;
+    if n = 0 then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（外注の方は自分で作った予定だけ消せます）'); end if;
+    return jsonb_build_object('ok', true);
+
+  elsif p_action = 'answerEvent' then
+    eid := nullif(_t(b, 'id'), '')::bigint; v := _t(b, 'ans');
+    if v not in ('yes', 'no', '') then return jsonb_build_object('ok', false, 'error', '回答が不正です'); end if;
+    update events set "回答" = (case when v = '' then "回答" - u else "回答" || jsonb_build_object(u, v) end) where id = eid and u = any("参加者");
+    get diagnostics n = row_count;
+    if n = 0 then return jsonb_build_object('ok', false, 'error', '参加者になっている予定だけ答えられます'); end if;
     return jsonb_build_object('ok', true);
 
   elsif p_action = 'setSharedPw' then
@@ -534,7 +602,7 @@ begin
 exception when others then return null; -- 知らせに失敗しても保存は止めない
 end $$;
 do $$ declare t text; begin
-  foreach t in array array['sites', 'manual', 'edits', 'amounts', 'extra', 'visits', 'drawings', 'accounts'] loop
+  foreach t in array array['sites', 'manual', 'edits', 'amounts', 'extra', 'visits', 'drawings', 'accounts', 'events'] loop
     execute format('drop trigger if exists notify_%1$s on %1$I', t);
     execute format('create trigger notify_%1$s after insert or update or delete on %1$I for each statement execute function _notify()', t);
   end loop;
