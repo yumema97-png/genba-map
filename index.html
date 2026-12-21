@@ -147,6 +147,25 @@ a.ext{color:var(--blu);font-weight:600;text-decoration:none}
 body.list #map{display:none}
 #listpage{display:none;flex:1;overflow:auto;background:var(--panel)}
 body.list #listpage{display:block}
+/* 訪問履歴（物件に関係なく新しい順） */
+#histpage{display:none;flex:1;overflow:auto;background:var(--panel)}
+body.hist #map{display:none}body.hist #histpage{display:block}
+.hbar{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hbar input[type=search]{flex:1;min-width:140px}
+.hbar .cnt{font-size:12px;color:var(--muted)}
+.hv{padding:8px 12px;border-bottom:1px solid var(--line)}
+.hv .d{font-size:12px;color:var(--muted)}
+.hv .n{font-weight:700;cursor:pointer;color:var(--acc)}
+.hv .n.gone{color:var(--muted);cursor:default}
+.hv .s{font-weight:600;font-size:13px}
+.hv .m{white-space:pre-wrap;margin-top:2px}
+.hv mark{background:#ffe58a;padding:0}
+.hmore{display:block;margin:10px auto}
+/* 管理用：ほかの人の見え方 */
+#viewas,#vabar{display:none}body.realadmin #viewas{display:inline-block}
+body.viewas #vabar{display:flex}
+#vabar{background:#b3261e;color:#fff;font-size:13px;padding:6px 10px;gap:10px;align-items:center;justify-content:center}
+#vabar button{background:#fff;color:#b3261e;border:0;border-radius:6px;padding:3px 10px;font-weight:700;cursor:pointer}
 /* 一覧：スマホはカード */
 .item{padding:8px 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;cursor:pointer}
 .item:hover{background:#f6f4ee}
@@ -202,7 +221,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 
 <header>
   <h1>現場マップ<small id="impinfo" class="imp"></small></h1>
-  <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span></div>
+  <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span><span data-t="hist">履歴</span></div>
   <span class="chip" data-c="赤"><i class="dot" style="background:var(--red)"></i>60日 <b></b></span>
   <span class="chip" data-c="黄"><i class="dot" style="background:var(--yel)"></i>90日 <b></b></span>
   <span class="chip" data-c="青"><i class="dot" style="background:var(--blu)"></i>120日 <b></b></span>
@@ -219,11 +238,14 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
   <span class="chip" id="reload">更新</span>
   <span class="chip tog" id="meetchip" title="金額入りの会議用の表示に切り替える（この端末で覚えます）">会議表示</span>
   <span class="chip" id="admin" title="アカウントとパスワードの管理（管理用で入ったときだけ）">⚙管理</span>
+  <select id="viewas" title="ほかの人のアカウントで、どう見えているかを見る（見るだけ）"></select>
   <span class="chip" id="who" title="記録者を切り替える"></span>
 </header>
+<div id="vabar"><span id="va_t"></span><button id="va_back">戻る</button></div>
 <div id="map"></div>
 <div id="pickbar"><span>地図をタップして位置を決めてください</span><button id="pickcancel">やめる</button></div>
 <div id="listpage"></div>
+<div id="histpage"></div>
 
 <div id="sheet">
   <div class="hd"><div class="t" id="s_title"></div><button class="close" id="s_close">×</button></div>
@@ -296,7 +318,7 @@ const LocBtn = L.Control.extend({ options: { position: 'bottomleft' }, onAdd() {
   L.DomEvent.disableClickPropagation(d);
   d.firstChild.onclick = e => {
     e.preventDefault();
-    const go = p => map.setView([p.lat, p.lng], Math.max(map.getZoom(), 16));
+    const go = p => map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14)); // 16だと寄りすぎ（2026-11-17 ユーザー）
     if (myPos) return go(myPos);
     if (!navigator.geolocation) return alert('この端末では現在地が使えません');
     navigator.geolocation.getCurrentPosition(p => go({ lat: p.coords.latitude, lng: p.coords.longitude }),
@@ -310,10 +332,11 @@ function dist(a, b) { const R = 6371000, toR = x => x * Math.PI / 180; const dLa
 // ===== データ =====
 // 端末に残すキャッシュには金額を入れない（会議用PC以外に残らないように）
 // sitesX（表示用に作った物件。会議用だと各物件に amount が入る）も外す
-const saveCache = () => { const { amounts, sitesX, ...rest } = DATA; if (rest.role === 'meeting') delete rest.role; store.set('cache', JSON.stringify(rest)); };
+const saveCache = () => { if (DATA.viewAs) return; const { amounts, sitesX, ...rest } = DATA; if (rest.role === 'meeting') delete rest.role; store.set('cache', JSON.stringify(rest)); };
 let MEET = false; // 会議表示のとき true（金額を出す・大きい文字・全件）。管理用のアカウントだけ「会議表示」で切り替えられる
 let ADMIN = false; // 管理用のアカウントで入ったとき true
 let WORKER = false; // 職人の個人アカウントで入ったとき true（担当の物件だけ・見る＋訪問記録だけ）
+let VIEW_AS = ''; // 管理用で「ほかの人の見え方」を見ているときのアカウント名（見るだけ。端末に覚えない）
 let MOTO_ORDER = [];
 const motoIdx = m => { const i = MOTO_ORDER.indexOf(m); return i < 0 ? 999 : i; };
 const yen = v => v === '' || v == null ? '' : Number(v).toLocaleString('ja-JP');
@@ -322,8 +345,8 @@ async function load(force) {
   const pw = store.get('pw');
   if (!force) { const c = store.get('cache'); if (c) { try { DATA = JSON.parse(c); build(); } catch (e) {} } }
   try {
-    const j = await rpc('load', { p_pw: pw });
-    if (!j.ok) { toast(j.error || '読み込み失敗'); return /パスワード/.test(j.error || '') ? 'auth' : 'net'; }
+    const j = await rpc('load', { p_pw: pw, p_as: VIEW_AS });
+    if (!j.ok) { if (VIEW_AS) { VIEW_AS = ''; toast(j.error || '読み込み失敗'); return load(true); } toast(j.error || '読み込み失敗'); return /パスワード/.test(j.error || '') ? 'auth' : 'net'; }
     // 取り込みの途中などで物件が0件で返ったら、今の表示とキャッシュを残す
     if (!(j.sites || []).length && DATA && (DATA.sites || []).length) { toast('物件が0件で返ってきました。少し待って「更新」を押してください'); return 'net'; }
     DATA = j; saveCache(); build(); return 'ok';
@@ -349,7 +372,17 @@ function build() {
   WORKER = DATA.role === 'worker';
   document.body.classList.toggle('meet', MEET);
   document.body.classList.toggle('worker', WORKER);
-  if (DATA.me) { store.set('user', DATA.me); $('#who').textContent = '👤 ' + DATA.me; } // 記録者＝パスワードの人（2026-11-16〜）
+  if (DATA.me && !DATA.viewAs) { store.set('user', DATA.me); $('#who').textContent = '👤 ' + DATA.me; } // 記録者＝パスワードの人（2026-11-16〜）
+  // 管理用だけ：ほかの人の見え方に切り替える（viewList は管理用で入ったときだけ返る）
+  document.body.classList.toggle('realadmin', !!DATA.viewList);
+  document.body.classList.toggle('viewas', !!DATA.viewAs);
+  if (DATA.viewList) {
+    const KN = { admin: '管理用', staff: '社内', worker: '外注' }, me = store.get('user');
+    $('#viewas').innerHTML = `<option value="">👁 見え方：自分</option>` + DATA.viewList.filter(a => a.name !== me).map(a => `<option value="${esc(a.name)}">👁 ${esc(a.name)}（${KN[a.kind] || a.kind}）</option>`).join('');
+    $('#viewas').value = DATA.viewAs || '';
+    $('#va_t').textContent = DATA.viewAs ? `「${DATA.viewAs}」の見え方を表示中（見るだけ。記録・変更はできません）` : '';
+    if (DATA.viewAs) $('#who').textContent = `👤 ${me}（${DATA.viewAs}の見え方）`;
+  }
   const am = {}; (DATA.amounts || []).forEach(a => am[a['現場名']] = a['金額（千円）']);
   const dw = {}; (DATA.drawings || []).forEach(x => (dw[x['現場名']] = dw[x['現場名']] || []).push(x));
   const motos = new Set(), workers = new Set();
@@ -386,7 +419,7 @@ function build() {
   $('#impinfo').textContent = DATA.importedAt ? `Excel取込 ${fmtShort(DATA.importedAt)}` : '';
   $('#impinfo').title = DATA.excelAt ? `取り込んだExcelの更新日時：${fmtShort(DATA.excelAt)}（毎晩サーバーから複製、翌朝取り込み）` : '';
   document.querySelectorAll('.chip[data-c]').forEach(ch => ch.querySelector('b').textContent = DATA.sitesX.filter(s => s.cat === ch.dataset.c).length);
-  render();
+  render(); renderHist();
   if (curSite && !isEditing()) openSite(curSite);
 }
 const splitW = v => String(v || '').split(/[、,，・\s]+/).filter(Boolean);
@@ -482,13 +515,47 @@ function monthTable() {
 function setMB() { const mb = $('#listpage .motobar'); if (mb && mb.offsetHeight) $('#listpage').style.setProperty('--mb', mb.offsetHeight + 'px'); }
 window.addEventListener('resize', setMB);
 function showTab(t) {
-  if (t === 'list') cancelPick();
+  if (t !== 'map') cancelPick();
   document.body.classList.toggle('list', t === 'list');
+  document.body.classList.toggle('hist', t === 'hist');
   if (t === 'list') setMB();
   document.querySelectorAll('.tabs span').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   if (t === 'map') setTimeout(() => map.invalidateSize(), 50);
 }
 document.querySelectorAll('.tabs span').forEach(x => x.onclick = () => showTab(x.dataset.t));
+
+// ===== 訪問履歴（物件に関係なく新しい順。メモの見返し用） =====
+let hq = '', hby = '', hmemo = false, hlimit = 100;
+function renderHist() {
+  if (!DATA) return;
+  const site = {}; (DATA.sitesX || []).forEach(s => site[s['現場名']] = s);
+  const all = (DATA.visits || []).slice().sort((x, y) => String(y['日時']).localeCompare(String(x['日時'])));
+  const bys = [...new Set(all.map(v => v['記録者']).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  if (hby && !bys.includes(hby)) hby = '';
+  const words = hq.split(/\s+/).filter(Boolean);
+  const hit = v => { const t = [v['現場名'], (site[v['現場名']] || {}).alias, v['建物進捗'], v['メモ'], v['記録者']].join(' '); return words.every(w => t.includes(w)); };
+  const items = all.filter(v => (!hby || v['記録者'] === hby) && (!hmemo || String(v['メモ'] || '').trim()) && hit(v));
+  const mk = t => { let h = esc(t); words.forEach(w => { const e = esc(w); h = h.split(e).join(`<mark>${e}</mark>`); }); return h; };
+  const img = (id, w) => `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w${w}`;
+  const dt = v => { const t = String(v['日時']); return `${t.slice(0, 10).replace(/-/g, '/')} ${t.slice(11, 16)}`; };
+  const row = v => { const s = site[v['現場名']]; const nm = s ? (s.alias || s['現場名']) : v['現場名'];
+    return `<div class="hv"><div class="d">${dt(v)}　${esc(v['記録者'])}${v['距離m'] !== '' && v['距離m'] != null ? `　${esc(v['距離m'])}m` : ''}</div>` +
+      `<div class="n${s ? '' : ' gone'}"${s ? ` data-s="${esc(v['現場名'])}"` : ' title="今の一覧にない物件"'}>${mk(nm)}</div>` +
+      (v['建物進捗'] ? `<div class="s">${mk(v['建物進捗'])}</div>` : '') + (v['メモ'] ? `<div class="m">${mk(v['メモ'])}</div>` : '') +
+      (v['写真'] ? `<div class="ph">${String(v['写真']).split('\n').filter(Boolean).map(id => `<a href="${img(id, 1600)}" target="_blank"><img src="${img(id, 200)}" loading="lazy"></a>`).join('')}</div>` : '') + '</div>'; };
+  const keep = document.activeElement && document.activeElement.id === 'h_q';
+  $('#histpage').innerHTML = `<div class="hbar"><input type="search" id="h_q" class="f" placeholder="現場名・メモで検索（空白で区切ると全部含む）" value="${esc(hq)}">` +
+    `<select id="h_by"><option value="">記録者：全員</option>${bys.map(b => `<option${b === hby ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>` +
+    `<span class="chip tog${hmemo ? ' on' : ''}" id="h_memo" style="color:inherit;border-color:var(--line)">メモありだけ</span><span class="cnt">${items.length}件</span></div>` +
+    (items.slice(0, hlimit).map(row).join('') || '<div style="padding:14px;color:var(--muted)">該当なし</div>') +
+    (items.length > hlimit ? `<button class="btn sub hmore" id="h_more">もっと見る（残り${items.length - hlimit}件）</button>` : '');
+  const qi = $('#h_q'); qi.oninput = e => { hq = e.target.value.trim(); hlimit = 100; renderHist(); };
+  if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  $('#h_by').onchange = e => { hby = e.target.value; hlimit = 100; renderHist(); };
+  $('#h_memo').onclick = () => { hmemo = !hmemo; hlimit = 100; renderHist(); };
+  if ($('#h_more')) $('#h_more').onclick = () => { hlimit += 100; renderHist(); };
+  $('#histpage').querySelectorAll('[data-s]').forEach(el => el.onclick = () => openSite(el.dataset.s));
+}
 
 // ===== 物件シート =====
 function gpsText() {
@@ -565,6 +632,7 @@ async function gas(body) {
 }
 // 書き込み。action と中身は GAS 版と同じ（Supabase の act 関数が受ける）
 async function post(body) {
+  if (VIEW_AS && body.action !== 'listAccounts') throw new Error('ほかの人の見え方を表示中は記録・変更できません（上の「戻る」で自分に戻してください）');
   const { action, ...b } = body;
   if (action === 'visit' && (b.photos || []).filter(Boolean).length) {
     // 写真は先にドライブへ（GAS）。返ってきたIDを記録に付ける
@@ -888,6 +956,10 @@ async function openAdmin() {
 }
 $('#admin').onclick = openAdmin;
 $('#meetchip').onclick = () => { store.set('meet', MEET ? '0' : '1'); build(); };
+// ほかの人の見え方（管理用だけ）。サーバーがその人の分だけ返す。書き込みは止める
+const setViewAs = async name => { VIEW_AS = name; flushFlags(); cancelPick(); $('#sheet').classList.remove('open'); curSite = null; const r = await load(true); if (r === 'ok' && name) toast(`「${name}」の見え方にしました`); };
+$('#viewas').onchange = e => setViewAs(e.target.value);
+$('#va_back').onclick = () => setViewAs('');
 
 // フォームの切り替えボタン（図面〜搬入）
 function formFlags(d) {
@@ -959,7 +1031,7 @@ $('#loginf').onsubmit = async e => {
   e.preventDefault();
   try {
     const j = await checkPw(); if (!j) return;
-    store.set('pw', $('#l_pw').value); store.set('user', j.me); DATA = j; pending = null; saveCache();
+    VIEW_AS = ''; store.set('pw', $('#l_pw').value); store.set('user', j.me); DATA = j; pending = null; saveCache();
     $('#login').style.display = 'none'; $('#who').textContent = '👤 ' + j.me; build(); setHH(); locate();
   } catch (err) { $('#l_msg').textContent = '通信エラー'; }
 };

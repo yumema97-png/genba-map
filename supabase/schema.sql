@@ -159,10 +159,20 @@ create or replace function users() returns jsonb language sql stable security de
 $$;
 
 -- 全データ（GAS版の doGet と同じ形）
-create or replace function load(p_pw text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare a jsonb := _auth_try(p_pw); r text := a ->> 'role'; w text := a ->> 'worker'; mine text[];
+-- p_as：管理用で入った人が「ほかの人の見え方」を見るときのアカウント名（2026-12-21〜）。見るだけで、書き込みは act で本人の名前のまま
+drop function if exists load(text);
+create or replace function load(p_pw text, p_as text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare a jsonb := _auth_try(p_pw); r text := a ->> 'role'; w text := a ->> 'worker'; mine text[]; real_admin boolean := false; va jsonb; me_real text := a ->> 'name';
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
+  real_admin := r = 'meeting';
+  if real_admin and coalesce(p_as, '') <> '' and p_as <> (a ->> 'name') then
+    select jsonb_build_object('role', case "種別" when 'admin' then 'meeting' when 'staff' then 'normal' else 'worker' end,
+                              'name', "名前", 'worker', coalesce(nullif("担当名", ''), "名前"))
+      into va from accounts where "名前" = p_as;
+    if va is null then return jsonb_build_object('ok', false, 'error', 'そのアカウントはありません'); end if;
+    a := va; r := a ->> 'role'; w := a ->> 'worker';
+  end if;
   if r = 'worker' then
     select coalesce(array_agg(n), '{}') into mine from all_sites_j() s where w = any(_split(s.j ->> '職人'));
   end if;
@@ -178,7 +188,11 @@ begin
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
     'updated', to_jsonb(_now()),
-    'importedAt', cfgv('imported_at'), 'excelAt', cfgv('excel_at'));
+    'importedAt', cfgv('imported_at'), 'excelAt', cfgv('excel_at'),
+    -- 管理用だけ：見え方を切り替える候補（名前と種別。パスワードは返さない）
+    'viewList', case when real_admin then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
+                 order by case "種別" when 'admin' then 0 when 'staff' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '') end,
+    'viewAs', case when (a ->> 'name') <> me_real then a ->> 'name' end);
 end $$;
 
 -- GAS が写真・図面を保存する前に「この人は保存してよいか」を聞く
@@ -529,7 +543,7 @@ end $$;
 -- ---------- 呼べる関数を絞る ----------
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function users() to anon;
-grant execute on function load(text) to anon;
+grant execute on function load(text, text) to anon;
 grant execute on function whoami(text, text) to anon;
 grant execute on function act(text, text, text, jsonb) to anon;
 grant execute on function gas_sites(text) to anon;
