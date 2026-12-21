@@ -615,7 +615,7 @@ function renderHist() {
 // 予定は各自が入れる。参加者＝アカウントの名前。月表示と、人ごとの週表示（差配表）。
 // 自分が参加者で、ほかの人が入れた・まだ答えていない・これからの予定が「回答待ち」（タブに件数）
 const INSP = '検査'; // 人ではなく、検査の予定をまとめる行。業務部が予定している検査は全部ここ＋担当者に入れる（Yoko 12/22）
-const ECOL = ['#2f6fba', '#3d9a5b', '#e0a82e', '#d64541', '#8e6bb8', '#6c6f66'];
+const ECOL = ['#2f6fba', '#3d9a5b', '#e0a82e', '#8e6bb8', '#6c6f66']; // 普通の予定に選べる色。赤は検査専用なので入れない（Yoko 12/22）
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const p2 = n => String(n).padStart(2, '0');
 const ymdOf = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -633,7 +633,7 @@ function evList() {
 const siteLabel = n => { const s = (DATA.sitesX || []).find(x => x['現場名'] === n); return s ? (s.alias || n) : n; };
 const evTitle = e => e['件名'] || siteLabel(e['現場名']) || '（件名なし）';
 const INSP_COL = '#d64541'; // 検査の予定はいつも赤（検査の行でも、参加している人の行でも）
-const evColor = e => e.mem.includes(INSP) ? INSP_COL : (e['色'] || ECOL[0]);
+const evColor = e => e.mem.includes(INSP) ? INSP_COL : (e['色'] && e['色'] !== INSP_COL ? e['色'] : ECOL[0]);
 const evMine = e => e.mem.includes(myName());
 const evPending = e => evMine(e) && e['作成者'] !== myName() && !e.ans[myName()] && e.d2 >= ymdOf(new Date());
 const evWhen = e => fmtD(e.d1) + (e.t1 ? ` ${e.t1}${e.t2 && (e.t2 !== e.t1 || e.d2 !== e.d1) ? '〜' + (e.d2 !== e.d1 ? fmtD(e.d2) + ' ' : '') + e.t2 : ''}` : (e.d2 !== e.d1 ? '〜' + fmtD(e.d2) : ''));
@@ -788,7 +788,8 @@ function openEvent(id, init) {
     ${WORKER ? `<div style="margin-bottom:8px">${v.mem.map(n => esc(n) + mark(n)).join('、')}</div>` : `<div class="mems">${names.map(n => `<label><input type="checkbox" value="${esc(n)}"${v.mem.includes(n) ? ' checked' : ''}>${esc(n)}${mark(n)}</label>`).join('')}</div>`}
     <label class="fl2">場所<input class="f" id="ev_place" maxlength="200" value="${esc(v.place)}"></label>
     <label class="fl2">メモ<textarea id="ev_memo" maxlength="2000" rows="3">${esc(v.memo)}</textarea></label>
-    <div class="gps" style="margin-bottom:3px">色</div><div class="cols">${ECOL.map(c => `<span data-c="${c}" class="${c === v.color ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div>
+    <div id="ev_colwrap"><div class="gps" style="margin-bottom:3px">色</div><div class="cols">${ECOL.map(c => `<span data-c="${c}" class="${c === (ECOL.includes(v.color) ? v.color : ECOL[0]) ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div></div>
+    <div class="gps" id="ev_colnote" style="margin-bottom:8px;display:none">色：検査の予定は赤で表示されます</div>
     ${can ? `<div class="row" style="justify-content:space-between">${e ? '<button class="btn sub danger" id="ev_del">削除</button>' : '<span></span>'}<button class="btn" id="ev_save">保存</button></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : 'ほかの人が入れた予定は見るだけです（回答はできます）'}</div>`}
     ${e ? `<div class="gps" style="margin-top:6px">作成 ${esc(e['作成者'])} ${esc(String(e['作成日時'] || '').slice(0, 16).replace('T', ' '))}${e['更新日時'] && e['更新日時'] !== e['作成日時'] ? `／更新 ${esc(e['更新者'])} ${esc(String(e['更新日時']).slice(0, 16).replace('T', ' '))}` : ''}</div>` : ''}</div>`;
   $('#sheet').classList.add('open');
@@ -796,7 +797,10 @@ function openEvent(id, init) {
   tog(); $('#ev_all').onchange = tog;
   $('#ev_d1').onchange = () => { if ($('#ev_d2').value < $('#ev_d1').value) $('#ev_d2').value = $('#ev_d1').value; };
   B.querySelectorAll('.cols span').forEach(x => x.onclick = () => { if (!can) return; B.querySelectorAll('.cols span').forEach(y => y.classList.toggle('on', y === x)); });
-  B.querySelectorAll('.mems input').forEach(x => { if (x.value === INSP) x.onchange = () => { if (x.checked) B.querySelectorAll('.cols span').forEach(y => y.classList.toggle('on', y.dataset.c === INSP_COL)); }; });
+  // 「検査」にチェックがあるときは色を選ばせない（いつも赤）
+  const inspBox = [...B.querySelectorAll('.mems input')].find(x => x.value === INSP);
+  const colTog = () => { const on = inspBox ? inspBox.checked : v.mem.includes(INSP); $('#ev_colwrap').style.display = on ? 'none' : ''; $('#ev_colnote').style.display = on ? '' : 'none'; };
+  colTog(); if (inspBox) inspBox.onchange = colTog;
   if ($('#ev_open')) $('#ev_open').onclick = ev => { ev.preventDefault(); openSite(v.site); };
   B.querySelectorAll('.ans [data-a]').forEach(b => b.onclick = () => answerEv(e.id, b.dataset.a, true));
   if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea').forEach(el => (el.disabled = true)); return; }
