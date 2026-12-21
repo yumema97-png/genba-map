@@ -162,7 +162,8 @@ body.hist #map{display:none}body.hist #histpage{display:block}
 .hv mark{background:#ffe58a;padding:0}
 .hmore{display:block;margin:10px auto}
 /* 予定（カレンダー） */
-#calpage{display:none;flex:1;overflow:auto;background:var(--panel)}
+#calpage{display:none;flex:1;overflow:auto;overflow-x:hidden;background:var(--panel)}
+.mgrid{touch-action:pan-y}.wwrap{overscroll-behavior-x:contain}
 body.cal #map{display:none}body.cal #calpage{display:block}
 /* 予定タブでは地図用の絞り込みを隠す（スマホで場所を取るので） */
 body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #moto,body.cal #worker,body.cal #q,body.cal #addsite{display:none}
@@ -693,8 +694,8 @@ function renderCal() {
     (calView === 'week' && !WORKER ? '<span class="tg" id="c_who">表示する人</span>' : '') +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + body;
-  const pg = $('#calpage'), step = n => { if (calView === 'month') { const d = dateOf(calDay.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); calDay = ymdOf(d); } else calDay = addDays(calDay, 7 * n); renderCal(); };
-  $('#c_prev').onclick = () => step(-1); $('#c_next').onclick = () => step(1);
+  const pg = $('#calpage');
+  $('#c_prev').onclick = () => calStep(-1); $('#c_next').onclick = () => calStep(1);
   $('#c_today').onclick = () => { calDay = today; renderCal(); };
   pg.querySelectorAll('.tg[data-v]').forEach(x => x.onclick = () => { calView = x.dataset.v; store.set('calview', calView); renderCal(); });
   $('#c_mine').onclick = () => { calMine = !calMine; store.set('calmine', calMine ? '1' : '0'); renderCal(); };
@@ -728,6 +729,45 @@ function renderCal() {
     });
   }
 }
+// 前後の月・週へ
+function calStep(n) {
+  if (calView === 'month') { const d = dateOf(calDay.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); calDay = ymdOf(d); } else calDay = addDays(calDay, 7 * n);
+  renderCal();
+}
+// スマホ：左右に払うと前後の月・週へ（KANNA と同じ操作。Yoko 12/23）。指に付いて動き、60px 以上で切り替わる。
+// 週（人別）は表が横に長いので、横スクロールの端まで来ているときだけ切り替える
+(() => {
+  const pg = $('#calpage'); let t0 = null;
+  const body = () => pg.querySelector('.mgrid,.wwrap');
+  pg.addEventListener('touchstart', ev => {
+    if (ev.touches.length !== 1 || ev.target.closest('.cbar,.cpend')) { t0 = null; return; }
+    const w = pg.querySelector('.wwrap');
+    t0 = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, mode: '', dx: 0, atL: !w || w.scrollLeft <= 1, atR: !w || w.scrollLeft + w.clientWidth >= w.scrollWidth - 1 };
+  }, { passive: true });
+  pg.addEventListener('touchmove', ev => {
+    if (!t0 || t0.mode === 'v') return;
+    const dx = ev.touches[0].clientX - t0.x, dy = ev.touches[0].clientY - t0.y;
+    if (!t0.mode) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      t0.mode = Math.abs(dx) > Math.abs(dy) * 1.3 && (dx > 0 ? t0.atL : t0.atR) ? 'h' : 'v';
+      if (t0.mode === 'v') return;
+    }
+    t0.dx = dx; const b = body(); if (b) { b.style.transition = 'none'; b.style.transform = `translateX(${dx}px)`; }
+  }, { passive: true });
+  const end = () => {
+    if (!t0) return; const t = t0; t0 = null; if (t.mode !== 'h') return;
+    const b = body(); if (!b) return;
+    if (Math.abs(t.dx) < 60) { b.style.transition = 'transform .15s'; b.style.transform = ''; return; }
+    const dir = t.dx < 0 ? 1 : -1; // 左へ払うと次へ
+    b.style.transition = 'transform .12s'; b.style.transform = `translateX(${-dir * 100}%)`;
+    setTimeout(() => {
+      calStep(dir); const nb = body(); if (!nb) return;
+      nb.style.transition = 'none'; nb.style.transform = `translateX(${dir * 100}%)`; void nb.offsetWidth;
+      nb.style.transition = 'transform .15s'; nb.style.transform = '';
+    }, 120);
+  };
+  pg.addEventListener('touchend', end); pg.addEventListener('touchcancel', end);
+})();
 let dragEv = null; // つかんでいる予定（id・つかんだマスの日付・人）
 // 予定を動かす：日付はつかんだマスと落としたマスの差だけずらす（時刻はそのまま）。週表示で別の人の行へ落としたら、その行の人を入れ替える
 async function moveEv(id, fromD, toD, fromM, toM) {
