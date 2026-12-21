@@ -632,7 +632,7 @@ async function gas(body) {
 }
 // 書き込み。action と中身は GAS 版と同じ（Supabase の act 関数が受ける）
 async function post(body) {
-  if (VIEW_AS && body.action !== 'listAccounts') throw new Error('ほかの人の見え方を表示中は記録・変更できません（上の「戻る」で自分に戻してください）');
+  if ((VIEW_AS || (DATA && DATA.viewAs)) && body.action !== 'listAccounts') throw new Error('ほかの人の見え方を表示中は記録・変更できません（上の「戻る」で自分に戻してください）');
   const { action, ...b } = body;
   if (action === 'visit' && (b.photos || []).filter(Boolean).length) {
     // 写真は先にドライブへ（GAS）。返ってきたIDを記録に付ける
