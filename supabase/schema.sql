@@ -427,7 +427,7 @@ begin
     if site <> '' and not exists (select 1 from all_sites_j() s where s.n = site) then return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site); end if;
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
-      where exists (select 1 from accounts where "名前" = x);
+      where x = '検査' or exists (select 1 from accounts where "名前" = x); -- 「検査」は人ではなく、検査の予定をまとめる行（2026-12-22〜）
     if cardinality(mem) = 0 then mem := array[u]; end if; -- 外注は予定を使えない（上で断っている）
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
