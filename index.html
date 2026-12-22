@@ -702,14 +702,16 @@ const evMine = e => e.mem.includes(myName());
 const evPending = e => evMine(e) && e['作成者'] !== myName() && !e.ans[myName()] && e.d2 >= ymdOf(new Date());
 const evWhen = e => fmtD(e.d1) + (e.t1 ? ` ${e.t1}${e.t2 && (e.t2 !== e.t1 || e.d2 !== e.d1) ? '〜' + (e.d2 !== e.d1 ? fmtD(e.d2) + ' ' : '') + e.t2 : ''}` : (e.d2 !== e.d1 ? '〜' + fmtD(e.d2) : ''));
 // 物件の消検日・建確日（日付まで入っているものだけ）を予定と一緒に出す
+// 検査の予定の種別（サーバーの _insp_kind と同じ）。件名が空・消防／消検＝消検、建確／建築＝建確、それ以外（中間検査など）は物件の検査日とつながない
+const inspKind = t => /建確|建築/.test(t || '') ? '建確' : (!t || /消防|消検/.test(t)) ? '消検' : '';
 function siteDates() {
   const out = []; if (!calSites) return out;
   (DATA.sitesX || []).forEach(s => [['消検', '消検日'], ['建確', '建築確認検査日']].forEach(([lb, k]) => {
     const v = (s.ex || {})[k]; if (v) out.push({ kind: 'site', site: s['現場名'], d1: dPart(v), d2: dPart(v), t1: tPart(v), lb, label: `${lb} ${s.alias || s['現場名']}` });
   }));
-  // その物件・その日に「検査」の予定がもう入っていれば、自動の札は出さない（二重に見えないように）
+  // その物件・その日に、同じ種別の「検査」の予定がもう入っていれば、自動の札は出さない（二重に見えないように）
   const evs = evList().filter(e => e['現場名'] && e.mem.includes(INSP));
-  return out.filter(x => !evs.some(e => e['現場名'] === x.site && e.d1 <= x.d1 && x.d1 <= e.d2));
+  return out.filter(x => !evs.some(e => e['現場名'] === x.site && inspKind(e['件名']) === x.lb && e.d1 <= x.d1 && x.d1 <= e.d2));
 }
 // 札の濃さ：参加＝濃い色、未定（まだ答えていない）＝薄い色、不参加＝取り消し線（Yoko 12/23）。
 // 月（人別）ではその行の人の回答、月表示では自分の回答（自分が参加者でなければ濃い色）。予定を作った人は答えていなくても参加扱い。検査の行はいつも濃い色
@@ -879,9 +881,9 @@ async function moveEv(id, fromD, toD, fromM, toM) {
   if (!delta && mem.join('\u0001') === e.mem.join('\u0001')) return;
   const d1 = addDays(e.d1, delta), d2 = addDays(e.d2, delta);
   try {
-    await post({ action: 'saveEvent', id, base: e['更新日時'] || '', title: e['件名'], site: e['現場名'], allday: !!e['終日'], start: `${d1}T${e.t1 || '00:00'}`, end: `${d2}T${e.t2 || '00:00'}`,
+    const r = await post({ action: 'saveEvent', id, base: e['更新日時'] || '', title: e['件名'], site: e['現場名'], allday: !!e['終日'], start: `${d1}T${e.t1 || '00:00'}`, end: `${d2}T${e.t2 || '00:00'}`,
       members: mem, place: e['場所'], memo: e['メモ'], color: e['色'] });
-    toast(`「${evTitle(e)}」を${delta ? fmtD(d1) + 'へ' : ''}${swap ? `${toM}へ` : ''}移しました`);
+    toast(`「${evTitle(e)}」を${delta ? fmtD(d1) + 'へ' : ''}${swap ? `${toM}へ` : ''}移しました${r.siteDate ? `（物件の${r.siteDate}日も合わせました）` : ''}`);
     await load(true);
   } catch (err) { toast(err.message); }
 }
@@ -955,7 +957,7 @@ function openEvent(id, init) {
   $('#s_title').innerHTML = `${e ? esc(evTitle(e)) : init.auto ? '検査の予定を入れる' : '予定を入れる'}<small>${e ? esc(evWhen(e)) : init.auto ? esc(`${init.auto}日 ${siteLabel(v.site)}（まだ予定に入っていません）`) : ''}</small>`;
   $('#s_body').innerHTML =
     (e && evMine(e) && !DATA.viewAs ? `<div class="sec ans"><h3>自分の回答${evPending(e) ? '（まだ答えていません）' : ''}</h3><div class="row">${[['yes', '参加'], ['', '未定'], ['no', '不参加']].map(([a, t]) => `<button class="btn sub${(e.ans[mine] || (e['作成者'] === mine ? 'yes' : '')) === a ? ' on' : ''}" data-a="${a}">${t}</button>`).join('')}</div></div>` : '') +
-    (init.auto ? `<div class="sec" style="background:#fff5f4;border-color:#e7b9b6;font-size:13px">薄い赤の札は、<b>物件の表にある${init.auto}日</b>を写したもので、予定としてはまだ登録されていません。<br>行く人にチェックを付けて「保存」すると検査の予定になり、濃い赤で出ます（薄い札は消えます）。<br>日付そのものを変えるときは、物件の${init.auto}日を直してください。</div>` : '') +
+    (init.auto ? `<div class="sec" style="background:#fff5f4;border-color:#e7b9b6;font-size:13px">薄い赤の札は、<b>物件の表にある${init.auto}日</b>を写したもので、予定としてはまだ登録されていません。<br>行く人にチェックを付けて「保存」すると検査の予定になり、濃い赤で出ます（薄い札は消えます）。<br>登録したあとは物件の${init.auto}日とつながります。どちらかの日付を変えると、もう片方も同じ日に変わります。</div>` : '') +
     `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
@@ -1010,9 +1012,10 @@ function openEvent(id, init) {
     const col = B.querySelector('.cols span.on');
     const btn = $('#ev_save'); btn.disabled = true;
     try {
-      await post({ action: 'saveEvent', id: e ? e.id : '', base: e ? (e['更新日時'] || '') : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
-        members: holi ? [HOLI] : WORKER ? [] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '' });
-      toast('予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
+      const r = await post({ action: 'saveEvent', id: e ? e.id : '', base: e ? (e['更新日時'] || '') : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
+        members: holi ? [HOLI] : WORKER ? [] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
+        linkOld: !e && init.auto ? init.date : '' }); // 薄い赤の札から開いたときの札の日付（ここで日付を変えたら、物件の検査日も合わせる）
+      toast(r.siteDate ? `予定を保存しました（物件の${r.siteDate}日も合わせました）` : '予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
     } catch (err) { toast(err.message); btn.disabled = false; if (/ほかの人がこの予定を変えました/.test(err.message)) load(true); }
   };
   $('#ev_save').onclick = () => doSave(false);
@@ -1298,9 +1301,9 @@ async function saveExtra(s) {
   const btn = $('#e_save'); btn.disabled = true;
   try {
     // 変えた項目だけ送る（開きっぱなしの間に別の人が入れた値を、古い値で戻さない）
-    await post({ action: 'extra', site: s['現場名'], ...changed });
+    const r = await post({ action: 'extra', site: s['現場名'], ...changed });
     extraInit = extraValues();
-    toast('保存しました'); await load(true);
+    toast(r.moved ? `保存しました（検査の予定も${r.moved}件、同じ日へ動かしました）` : '保存しました'); await load(true);
   } catch (e) { toast('保存失敗：' + e.message); btn.disabled = false; }
 }
 // ===== 図面〜下検査の切り替え =====
