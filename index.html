@@ -35,6 +35,7 @@ header select{border:0;border-radius:6px;padding:4px 6px;font-size:12px;max-widt
 .fire{width:22px;height:22px;border-radius:5px;background:#fff;border:2px solid #b3261e;color:#b3261e;font-size:12px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 #sheet{position:fixed;left:0;right:0;bottom:0;max-height:82%;background:var(--panel);border-radius:14px 14px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.25);transform:translateY(100%);transition:transform .2s;display:flex;flex-direction:column;z-index:1000;padding-bottom:env(safe-area-inset-bottom)}
 #sheet.open{transform:none}
+#sheet::before{content:'';flex:none;width:38px;height:4px;border-radius:2px;background:#c9c9c4;margin:6px auto 0}
 #sheet .hd{padding:10px 14px 6px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:8px}
 #sheet .hd .t{font-size:17px;font-weight:700;flex:1;min-width:0}
 #sheet .hd .t small{display:block;font-size:12px;color:var(--muted);font-weight:400}
@@ -252,6 +253,7 @@ table.lt .fl{font-size:11px;color:#2a6b2e}
 /* PC：一覧は表、詳細は右パネル */
 @media (min-width:900px){
   .item{display:none} table.lt{display:table}
+  #sheet::before{display:none}
   #sheet{left:auto;top:var(--hh,0);bottom:0;width:440px;max-height:none;border-radius:0;box-shadow:-4px 0 20px rgba(0,0,0,.2)}
 }
 /* スマホ：日付欄が狭くならないよう、見出しを上の段に */
@@ -1567,6 +1569,36 @@ document.addEventListener('click', ev => {
   if (Date.now() - sheetBlockAt < 800 && !$('#sheet').contains(ev.target)) { ev.stopPropagation(); ev.preventDefault(); }
 }, true);
 const justClosed = () => Date.now() - sheetClosedAt < 600;
+// スマホ：パネルを下へ引くと閉じる（Yoko 12/22。上の灰色のつまみが目印）。中身を一番上まで戻した状態、または見出しから下へ引いたときだけ効く。
+// 指に付いて下がり、90px 以上引いて離すと閉じる。入力の途中なら閉じずに元へ戻す（外を押したときと同じ扱い）。PC の右パネル（幅900px以上）では効かない
+(() => {
+  const sh = $('#sheet'), bd = $('#s_body'); let y0 = 0, x0 = 0, ok = false, drag = false, dy = 0;
+  const reset = () => { sh.style.transition = ''; sh.style.transform = ''; };
+  sh.addEventListener('touchstart', ev => {
+    ok = false; drag = false; dy = 0;
+    if (innerWidth >= 900 || ev.touches.length !== 1 || !sh.classList.contains('open')) return;
+    const t = ev.target;
+    if (t.closest('textarea,select,input[type=range]') || getComputedStyle(t).touchAction === 'none') return; // 並べ替えの ≡ などは邪魔しない
+    if (!t.closest('.hd') && bd.scrollTop > 0) return; // 中身を途中まで送っているときは、ふつうのスクロール
+    for (let n = t; n && n !== bd && n !== sh; n = n.parentElement) if (n.scrollTop > 0) return; // 中の小さなスクロール枠
+    ok = true; y0 = ev.touches[0].clientY; x0 = ev.touches[0].clientX;
+  }, { passive: true });
+  sh.addEventListener('touchmove', ev => {
+    if (!ok) return;
+    const y = ev.touches[0].clientY - y0, x = ev.touches[0].clientX - x0;
+    if (!drag) { if (y < 8 || Math.abs(x) > y) { if (y < -8 || Math.abs(x) > 8) ok = false; return; } drag = true; sh.style.transition = 'none'; }
+    dy = Math.max(0, y); sh.style.transform = `translateY(${dy}px)`;
+    if (ev.cancelable) ev.preventDefault(); // iPhone の「びよん」と伸びる動きを止める
+  }, { passive: false });
+  const end = () => {
+    if (!drag) { ok = false; return; }
+    ok = drag = false;
+    if (dy > 90 && !sheetDirty) { sh.style.transition = ''; sh.style.transform = ''; $('#s_close').click(); sheetClosedAt = Date.now(); return; }
+    if (dy > 90) toast('入力の途中です。閉じるときは × を押してください');
+    reset();
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+})();
 // PCの詳細パネルはヘッダーの下から出す（ヘッダーの検索・＋物件・更新・👤 を隠さない）
 const setHH = () => document.documentElement.style.setProperty('--hh', $('header').offsetHeight + 'px');
 window.addEventListener('resize', setHH); setHH();
