@@ -695,7 +695,7 @@ function evState(e, m) {
 const canDrag = () => innerWidth >= 700 && !WORKER && !DATA.viewAs; // ドラッグはPCだけ
 const evChip = (e, d, m) => e.kind === 'site'
   ? `<div class="ec sd" data-site="${esc(e.site)}" data-d="${e.d1}" data-t="${e.t1}" data-k="${e.lb}" title="${esc(e.label)}（押すと担当者を入れられます）">${e.t1 ? e.t1 + ' ' : ''}${esc(e.label)}</div>`
-  : `<div class="ec${evState(e, m) === 'no' ? ' no' : ''}${evState(e, m) === '' ? ' pend' : ''}" data-ev="${e.id}"${canDrag() ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
+  : `<div class="ec${evState(e, m) === 'no' ? ' no' : ''}${evState(e, m) === '' ? ' pend' : ''}" data-ev="${e.id}"${canDrag() ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
 function renderCal() {
   if (!DATA || !$('#calpage')) return;
   if (WORKER) { if (document.body.classList.contains('cal')) showTab('map'); return; } // 外注は予定なし
