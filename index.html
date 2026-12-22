@@ -702,7 +702,7 @@ function holidays(y) {
 }
 // 会社休日：参加者が「会社休日」だけの予定（管理用だけが登録）。その日を祝日と同じ赤で塗り、名前を出す。予定の札は出さない（その日の一覧には出る）
 const HOLI = '会社休日';
-const holiOk = () => ADMIN && !DATA.viewAs; // 会社休日を登録・変更できるのは、管理の印があるアカウントだけ（サーバーも同じ）
+const holiOk = () => !WORKER && !DATA.viewAs; // 会社休日を登録・変更できるのは、社内のだれでも（サーバーも同じ。2026-12-22〜。前は管理の印だけ）
 let COMP = {};
 function buildComp() {
   COMP = {};
@@ -1564,22 +1564,23 @@ const genPw = base => { const c = 'abcdefghjkmnpqrstuvwxyz23456789', a = new Uin
 // ・人のパスワードを好きな値に変えることはできない。本人は ⚙設定 で自分のものを変える
 async function openAdmin(shown) {
   flushFlags(); cancelPick(); curSite = null;
-  $('#s_title').innerHTML = 'アカウントの管理<small>管理の印があるアカウントだけ使えます</small>';
+  $('#s_title').innerHTML = `アカウント<small>${ADMIN ? '追加・変更・削除・パスワードの再発行' : '追加はだれでもできます。変更・削除・パスワードの再発行は、管理の印がある人に頼んでください'}</small>`;
   $('#s_body').innerHTML = '<div class="sec">読み込み中…</div>'; $('#sheet').classList.add('open');
   let j; try { j = await post({ action: 'listAccounts' }); } catch (e) { $('#s_body').innerHTML = `<div class="sec">${esc(e.message)}</div>`; return; }
-  const KINDS = [['staff', '社内（個人）'], ['admin', '共用（予定の参加者にならない）'], ['worker', '外注（職人）']];
+  const KINDS = [['staff', '社内（個人）'], ['admin', '共用（予定の参加者にならない）'], ['worker', '外注（職人）']].filter(k => ADMIN || k[0] !== 'admin');
   const kindSel = cur => `<select class="f a_kind" style="width:auto;flex:1;min-width:150px">${KINDS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const fields = a => `<div class="row"><input class="f a_name" style="flex:1;min-width:110px" value="${esc(a.name)}" placeholder="名前（例：阿部）" maxlength="20">${kindSel(a.kind)}</div>
-    <div class="row nw" style="margin-top:6px"><label><input type="checkbox" class="a_admin"${a.admin ? ' checked' : ''}> 管理</label><label><input type="checkbox" class="a_money"${a.money ? ' checked' : ''}> 金額を見る</label></div>
+    <div class="row nw" style="margin-top:6px${ADMIN ? '' : ';visibility:hidden;height:0;margin:0;overflow:hidden'}"><label><input type="checkbox" class="a_admin"${a.admin ? ' checked' : ''}> 管理</label><label><input type="checkbox" class="a_money"${a.money ? ' checked' : ''}> 金額を見る</label></div>
     <div class="row wk" style="margin-top:6px"><label><input type="checkbox" class="a_login"${a.login ? ' checked' : ''}> ログインできる</label><input class="f a_w" style="flex:1;min-width:120px" value="${esc(a.worker)}" placeholder="担当名（物件の職人欄の名前。空なら名前と同じ）"></div>`;
-  const card = a => `<div class="acc" data-n="${esc(a.name)}">${fields(a)}
+  const KN = { staff: '社内', admin: '共用', worker: '外注' };
+  const card = a => !ADMIN ? `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><b>${esc(a.name)}</b><span class="gps">${KN[a.kind] || ''}${a.admin ? '・管理' : ''}${a.kind === 'worker' && !a.login ? '・ログインなし' : ''}</span></div>` : `<div class="acc" data-n="${esc(a.name)}">${fields(a)}
     <div class="row a_btns" style="justify-content:flex-end;margin-top:8px">${a.name === DATA.me ? '<span class="gps" style="margin-right:auto">いま入っているアカウント</span>' : '<button class="btn sub sm danger a_del" style="margin-right:auto">削除</button>'}${a.login ? '<button class="btn sub sm a_reset">パスワード再発行</button>' : '<span class="gps">ログインなし</span>'}<button class="btn sm a_save">保存</button></div>
     <div class="row a_ask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px;margin-top:8px"><span class="a_askt" style="flex:1;min-width:180px"></span><span><button class="btn a_yes" style="background:var(--red)">はい</button> <button class="btn sub a_no">いいえ</button></span></div></div>`;
   $('#s_body').innerHTML =
     (shown ? `<div class="sec" style="border-color:var(--red);background:#fff5f4"><h3>新しいパスワード（今だけ表示）</h3><div>「${esc(shown.name)}」：<b style="font-family:ui-monospace,Consolas,monospace;font-size:20px;user-select:all;letter-spacing:.05em">${esc(shown.pw)}</b></div>
       <div class="gps" style="margin-top:4px">この画面を閉じると、もう表示されません。本人に伝えてください。本人は ⚙設定 の「パスワード」で、自分の好きなものに変えられます。</div></div>` : '') +
     `<div class="sec"><h3>アカウント（${j.accounts.length}）</h3>${j.accounts.map(card).join('')}
-    <div class="gps" style="margin-top:8px">管理＝この画面を使える・会社休日を決められる（設定 → 会社休日）／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
+    <div class="gps" style="margin-top:8px${ADMIN ? '' : ';display:none'}">管理＝アカウントの変更・削除・パスワードの再発行ができる／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
     パスワードはここには出ません。忘れた人には「パスワード再発行」で新しいものを作り、その場で1回だけ表示されたものを伝えてください。<br>
     外注は「ログインできる」を外すと、ログインはできず、職人の候補にだけ出ます。</div></div>
     <div class="sec"><h3>アカウントを追加</h3><div class="acc" id="acc_new" style="border:0;padding:0">${fields({ name: '', kind: 'staff', admin: false, money: false, login: true, worker: '' })}
@@ -1617,7 +1618,7 @@ function openSettings() {
   $('#s_body').innerHTML = `<div class="sec"><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => !(WORKER && x[0] === 'cal')).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
     (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
-    (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更、パスワードの再発行（管理の印があるアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
+    (!WORKER && !DATA.viewAs ? `<div class="sec"><h3>アカウント</h3>${line(ADMIN ? 'アカウントの追加・変更・削除、パスワードの再発行' : 'アカウントの追加（変更・削除・パスワードの再発行は、管理の印がある人だけ）', 'st_acc', '開く')}</div>` : '') +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
       <label class="fl2">新しいパスワード（6文字以上）<input class="f" id="pw_new" type="password" autocomplete="new-password"></label>
       <label class="fl2">新しいパスワード（もう一度）<input class="f" id="pw_new2" type="password" autocomplete="new-password"></label>
