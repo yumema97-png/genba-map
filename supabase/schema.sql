@@ -16,6 +16,8 @@ create table if not exists accounts (
 -- 2026-11-16〜 全員が個人のパスワードで入る。種別：admin＝管理用（金額・アカウント管理。画面の role は meeting）、
 -- staff＝社内（role normal）、worker＝外注の職人（担当物件だけ・訪問記録だけ）。記録者はアカウントの名前
 alter table accounts add column if not exists "種別" text not null default 'worker';
+-- その人の画面の設定（2026-12-23〜。予定の「表示する人」の並び順など。同じアカウントならスマホでもPCでも同じになるように、端末ではなくここに持つ）
+alter table accounts add column if not exists "設定" jsonb not null default '{}';
 -- パスワードの間違いの記録（同じ所から15分に20回まちがえたら15分止める）
 create table if not exists auth_fail (at timestamptz not null default now(), ip text not null default '');
 
@@ -202,6 +204,7 @@ begin
     'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
                  order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" = 'staff')
                else '[]'::jsonb end,
+    'prefs', coalesce((select "設定" from accounts where "名前" = (a ->> 'name')), '{}'::jsonb), -- その人の画面の設定（見え方の表示中は、見ている相手の設定）
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
     'updated', to_jsonb(_now()),
@@ -491,6 +494,13 @@ begin
     update events set "回答" = (case when v = '' then "回答" - u else "回答" || jsonb_build_object(u, v) end) where id = eid and u = any("参加者");
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '参加者になっている予定だけ答えられます'); end if;
+    return jsonb_build_object('ok', true);
+
+  -- 自分の画面の設定を保存（予定の並び順など。自分のアカウントの分だけ）
+  elsif p_action = 'savePrefs' then
+    f := b -> 'prefs';
+    if f is null or jsonb_typeof(f) <> 'object' or length(f::text) > 4000 then return jsonb_build_object('ok', false, 'error', '設定を保存できません'); end if;
+    update accounts set "設定" = f where "名前" = u;
     return jsonb_build_object('ok', true);
 
   elsif p_action = 'setSharedPw' then
