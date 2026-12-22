@@ -55,7 +55,7 @@ header select{border:0;border-radius:6px;padding:4px 6px;font-size:12px;max-widt
 .motobar button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer}
 .motobar button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 body.meet header .chip[data-c],body.meet #unvisited{display:none}
-#meetchip{display:none}body.admin #meetchip{display:inline-flex}
+#meetchip{display:none}body.money #meetchip{display:inline-flex}
 /* ⚙設定 はヘッダーの右端へ（めったに使わないので。Yoko 12/23）。ログイン中の名前（👤）はヘッダーに出さず、設定の中に出す（要素 #who は残してあるが見せない） */
 #settings{margin-left:auto}#who{display:none}
 .adm{width:100%;border-collapse:collapse;font-size:13px}.adm th,.adm td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
@@ -193,6 +193,8 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .mc.wsat,.wt td.wsat{background:#edf3fb}.mc.wsun,.wt td.wsun{background:#fdf0ef}
 .mh.sat,.wt thead th.sat{background:#dde8f7}.mh.sun,.wt thead th.sun{background:#fbe1df}
 .dh{display:flex;align-items:center;gap:3px;min-width:0}.hn{font-size:10px;color:#d64541;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.acc label{font-size:13px;display:inline-flex;gap:5px;align-items:center}
 .wrow{display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
 .wrow label{flex:1;font-size:14px}
 .wrow .grip{cursor:grab;touch-action:none;user-select:none;padding:2px 8px;color:var(--muted);font-size:20px;line-height:1}
@@ -412,7 +414,8 @@ function dist(a, b) { const R = 6371000, toR = x => x * Math.PI / 180; const dLa
 // sitesX（表示用に作った物件。会議用だと各物件に amount が入る）も外す
 const saveCache = () => { if (DATA.viewAs) return; const { amounts, sitesX, ...rest } = DATA; if (rest.role === 'meeting') delete rest.role; store.set('cache', JSON.stringify(rest)); };
 let MEET = false; // 会議表示のとき true（金額を出す・大きい文字・全件）。管理用のアカウントだけ「会議表示」で切り替えられる
-let ADMIN = false; // 管理用のアカウントで入ったとき true
+let ADMIN = false; // 管理の印があるアカウントで入ったとき true（アカウントの管理・会社休日。2026-12-23〜 金額とは別）
+let MONEY = false; // 金額の印があるアカウントで入ったとき true（サーバーの role が meeting。金額が返ってくる）
 let WORKER = false; // 職人の個人アカウントで入ったとき true（担当の物件だけ・見る＋訪問記録だけ）
 let VIEW_AS = ''; // 管理用で「ほかの人の見え方」を見ているときのアカウント名（見るだけ。端末に覚えない）
 let MOTO_ORDER = [];
@@ -443,9 +446,10 @@ function build() {
   const extra = {}; (DATA.extra || []).forEach(e => extra[e['現場名']] = e);
   const visits = {}; (DATA.visits || []).forEach(v => (visits[v['現場名']] = visits[v['現場名']] || []).push(v));
   Object.values(visits).forEach(a => a.sort((x, y) => y['日時'].localeCompare(x['日時'])));
-  ADMIN = DATA.role === 'meeting'; // 管理用（2026-11-16〜 業務部と会議用を1つにした）
-  MEET = ADMIN && store.get('meet') !== '0'; // 会議表示は端末ごとに覚える（最初は会議表示）
-  document.body.classList.toggle('admin', ADMIN);
+  MONEY = DATA.role === 'meeting'; // 金額の印（2026-12-23〜「管理」とは別の印。業務部＝金額、管理者＝管理＋金額、個人にも付けられる）
+  ADMIN = !!DATA.admin;
+  MEET = MONEY && store.get('meet') !== '0'; // 会議表示は端末ごとに覚える（最初は会議表示）
+  document.body.classList.toggle('money', MONEY);
   $('#meetchip').classList.toggle('on', MEET);
   WORKER = DATA.role === 'worker';
   document.body.classList.toggle('meet', MEET);
@@ -670,7 +674,7 @@ function holidays(y) {
 }
 // 会社休日：参加者が「会社休日」だけの予定（管理用だけが登録）。その日を祝日と同じ赤で塗り、名前を出す。予定の札は出さない（その日の一覧には出る）
 const HOLI = '会社休日';
-const holiOk = () => ADMIN && DATA.me === '管理者' && !DATA.viewAs; // 会社休日を登録・変更できるのはアカウント「管理者」だけ（業務部は不可。サーバーも同じ）
+const holiOk = () => ADMIN && !DATA.viewAs; // 会社休日を登録・変更できるのは、管理の印があるアカウントだけ（サーバーも同じ）
 let COMP = {};
 function buildComp() {
   COMP = {};
@@ -937,7 +941,7 @@ function openEvent(id, init) {
     <div class="gps" id="ev_colnote" style="margin-bottom:8px;display:none">色：検査の予定は赤で表示されます</div>
     ${can ? `<div class="row" id="ev_btns" style="justify-content:space-between">${e ? '<button class="btn sub danger" id="ev_del" style="border:1px solid var(--red)">削除</button>' : '<span></span>'}<button class="btn" id="ev_save">保存</button></div>
     <div class="row" id="ev_inspask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">件名が検査のようですが、参加者の「検査」にチェックがありません。検査の行（赤）にも出しますか？</span><span><button class="btn" id="ev_inspyes" style="background:var(--red)">検査に入れて保存</button> <button class="btn sub" id="ev_inspno">このまま保存</button></span></div>
-    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は「管理者」のアカウントだけが変えられます' : 'ほかの人が入れた予定は見るだけです（回答はできます）'}</div>`}
+    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は、管理の印があるアカウントだけが変えられます' : 'ほかの人が入れた予定は見るだけです（回答はできます）'}</div>`}
     ${e ? `<div class="gps" style="margin-top:6px">作成 ${esc(e['作成者'])} ${esc(String(e['作成日時'] || '').slice(0, 16).replace('T', ' '))}${e['更新日時'] && e['更新日時'] !== e['作成日時'] ? `／更新 ${esc(e['更新者'])} ${esc(String(e['更新日時']).slice(0, 16).replace('T', ' '))}` : ''}</div>` : ''}</div>`;
   $('#sheet').classList.add('open');
   const B = $('#s_body'), tog = () => { const a = $('#ev_all').checked; $('#ev_t1').style.display = $('#ev_t2').style.display = a ? 'none' : ''; };
@@ -1418,42 +1422,55 @@ function openForm(mode, s) {
 }
 // ===== 管理（管理用のアカウントのときだけ）：アカウントの追加・パスワード =====
 const genPw = base => { const c = 'abcdefghjkmnpqrstuvwxyz23456789', a = new Uint32Array(3); crypto.getRandomValues(a); const tail = [...a].map(x => c[x % c.length]).join(''); return (/^[a-z]+$/i.test(base || '') ? base.toLowerCase() : 'name') + tail; }; // 例 komatsu7k3（名前が漢字のときは name○○○ になるので、name をローマ字の苗字に書き換える）
-async function openAdmin() {
+// アカウントの管理（管理の印があるアカウントだけ。2026-12-23 に作り直し）
+// ・パスワードは一覧に出さない（サーバーも返さない）。新しく作った・再発行したときだけ、その場で1回見せる（shown）
+// ・人のパスワードを好きな値に変えることはできない。本人は ⚙設定 で自分のものを変える
+async function openAdmin(shown) {
   flushFlags(); cancelPick(); curSite = null;
-  $('#s_title').innerHTML = '管理<small>アカウントとパスワード（管理用で入ったときだけ）</small>';
+  $('#s_title').innerHTML = 'アカウントの管理<small>管理の印があるアカウントだけ使えます</small>';
   $('#s_body').innerHTML = '<div class="sec">読み込み中…</div>'; $('#sheet').classList.add('open');
   let j; try { j = await post({ action: 'listAccounts' }); } catch (e) { $('#s_body').innerHTML = `<div class="sec">${esc(e.message)}</div>`; return; }
-  const KINDS = [['admin', '管理用'], ['staff', '社内'], ['worker', '外注（職人）']];
-  const kindSel = (cls, cur) => `<select class="${cls}">${KINDS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-  const row = a => `<tr data-n="${esc(a.name)}"><td><input class="a_name" value="${esc(a.name)}"></td><td>${kindSel('a_kind', a.kind)}</td><td><input class="a_pw" value="${esc(a.pw)}"></td><td><input class="a_w" value="${esc(a.worker)}" placeholder="${a.kind === 'worker' ? '' : '（外注だけ）'}"></td>
-    <td class="b"><button class="btn sub sm a_gen">作る</button> <button class="btn sm a_save">保存</button> ${a.name === DATA.me ? '' : '<button class="del a_del">削除</button>'}</td></tr>`;
-  $('#s_body').innerHTML = `
-  <div class="sec"><h3>アカウント（${j.accounts.length}人）</h3>
-    <table class="adm"><thead><tr><th>名前（記録者）</th><th>種別</th><th>パスワード</th><th>担当名</th><th></th></tr></thead><tbody>${j.accounts.map(row).join('')}</tbody></table>
-    <div class="gps" style="margin-top:6px">パスワードだけで入ります（人ごとに違うパスワードにしてください）。記録はここの「名前」で残ります。<br>
-    管理用＝金額が見え、この画面を使える／社内＝金額なし／外注＝担当名（Excel・物件の「職人」欄の名前）の物件だけ見えて訪問記録だけ付けられる。<br>
-    外注はパスワードを空にするとログインできず、職人の候補にだけ出ます。「作る」で名前＋英数3文字のパスワードを作ります（保存を押すまで変わりません）</div></div>
-  <div class="sec"><h3>アカウントを追加</h3>
-    <table class="adm"><tbody><tr><td><input id="n_name" placeholder="名前（例：阿部）"></td><td>${kindSel('', 'worker').replace('<select', '<select id="n_kind"')}</td><td><input id="n_pw" placeholder="パスワード"></td><td><input id="n_w" placeholder="担当名（外注・空なら名前）"></td>
-    <td class="b"><button class="btn sub sm" id="n_gen">作る</button> <button class="btn sm" id="n_add">追加</button></td></tr></tbody></table></div>`;
-  const run = async (body, msg) => { try { await post(body); toast(msg); await load(true); openAdmin(); } catch (e) { toast(e.message); } };
-  $('#s_body').querySelectorAll('tr[data-n]').forEach(tr => {
-    const v = c => tr.querySelector(c).value.trim();
-    tr.querySelector('.a_gen').onclick = () => { tr.querySelector('.a_pw').value = genPw(v('.a_name')); };
-    tr.querySelector('.a_save').onclick = async () => {
-      const name = v('.a_name'), newPw = v('.a_pw');
-      if (name === DATA.me && newPw !== store.get('pw') && !confirm('いま入っているアカウントのパスワードを変えます。この端末も新しいパスワードで入り直します。よろしいですか？')) return;
-      try {
-        await post({ action: 'saveAccount', oldName: tr.dataset.n, name, kind: v('.a_kind'), newPw, worker: v('.a_w') });
-        if (tr.dataset.n === DATA.me) { store.set('pw', newPw); store.set('user', name); }
-        toast('保存しました'); await load(true); openAdmin();
-      } catch (e) { toast(e.message); }
+  const KINDS = [['staff', '社内（個人）'], ['admin', '共用（予定の参加者にならない）'], ['worker', '外注（職人）']];
+  const kindSel = cur => `<select class="f a_kind" style="width:auto;flex:1;min-width:150px">${KINDS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const fields = a => `<div class="row"><input class="f a_name" style="flex:1;min-width:110px" value="${esc(a.name)}" placeholder="名前（例：阿部）" maxlength="20">${kindSel(a.kind)}</div>
+    <div class="row nw" style="margin-top:6px"><label><input type="checkbox" class="a_admin"${a.admin ? ' checked' : ''}> 管理</label><label><input type="checkbox" class="a_money"${a.money ? ' checked' : ''}> 金額を見る</label></div>
+    <div class="row wk" style="margin-top:6px"><label><input type="checkbox" class="a_login"${a.login ? ' checked' : ''}> ログインできる</label><input class="f a_w" style="flex:1;min-width:120px" value="${esc(a.worker)}" placeholder="担当名（物件の職人欄の名前。空なら名前と同じ）"></div>`;
+  const card = a => `<div class="acc" data-n="${esc(a.name)}">${fields(a)}
+    <div class="row a_btns" style="justify-content:flex-end;margin-top:8px">${a.name === DATA.me ? '<span class="gps" style="margin-right:auto">いま入っているアカウント</span>' : '<button class="btn sub sm danger a_del" style="margin-right:auto">削除</button>'}${a.login ? '<button class="btn sub sm a_reset">パスワード再発行</button>' : '<span class="gps">ログインなし</span>'}<button class="btn sm a_save">保存</button></div>
+    <div class="row a_ask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px;margin-top:8px"><span class="a_askt" style="flex:1;min-width:180px"></span><span><button class="btn a_yes" style="background:var(--red)">はい</button> <button class="btn sub a_no">いいえ</button></span></div></div>`;
+  $('#s_body').innerHTML =
+    (shown ? `<div class="sec" style="border-color:var(--red);background:#fff5f4"><h3>新しいパスワード（今だけ表示）</h3><div>「${esc(shown.name)}」：<b style="font-family:ui-monospace,Consolas,monospace;font-size:20px;user-select:all;letter-spacing:.05em">${esc(shown.pw)}</b></div>
+      <div class="gps" style="margin-top:4px">この画面を閉じると、もう表示されません。本人に伝えてください。本人は ⚙設定 の「パスワード」で、自分の好きなものに変えられます。</div></div>` : '') +
+    `<div class="sec"><h3>アカウント（${j.accounts.length}）</h3>${j.accounts.map(card).join('')}
+    <div class="gps" style="margin-top:8px">管理＝この画面を使える・会社休日を入れられる・ほかの人の見え方を見られる／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
+    パスワードはここには出ません。忘れた人には「パスワード再発行」で新しいものを作り、その場で1回だけ表示されたものを伝えてください。<br>
+    外注は「ログインできる」を外すと、ログインはできず、職人の候補にだけ出ます。</div></div>
+    <div class="sec"><h3>アカウントを追加</h3><div class="acc" id="acc_new" style="border:0;padding:0">${fields({ name: '', kind: 'staff', admin: false, money: false, login: true, worker: '' })}
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><span class="gps" style="margin-right:auto">パスワードは自動で作られ、追加した直後に1回だけ表示されます</span><button class="btn sm" id="n_add">追加</button></div></div></div>`;
+  // 種別によって出す欄を切り替える（外注：ログイン・担当名／それ以外：管理・金額）
+  const sync = el => { const w = el.querySelector('.a_kind').value === 'worker'; el.querySelector('.nw').style.display = w ? 'none' : ''; el.querySelector('.wk').style.display = w ? '' : 'none'; };
+  const vals = el => { const k = el.querySelector('.a_kind').value; return { name: el.querySelector('.a_name').value.trim(), kind: k, admin: k !== 'worker' && el.querySelector('.a_admin').checked, money: k !== 'worker' && el.querySelector('.a_money').checked, worker: el.querySelector('.a_w').value.trim(), login: k !== 'worker' || el.querySelector('.a_login').checked }; };
+  const done = async (msg, sh) => { toast(msg); await load(true); openAdmin(sh); };
+  $('#s_body').querySelectorAll('.acc').forEach(el => { sync(el); el.querySelector('.a_kind').onchange = () => sync(el); });
+  $('#s_body').querySelectorAll('.acc[data-n]').forEach(el => {
+    const old = el.dataset.n, ask = (text, fn) => { el.querySelector('.a_btns').style.display = 'none'; el.querySelector('.a_ask').style.display = 'flex'; el.querySelector('.a_askt').textContent = text;
+      el.querySelector('.a_no').onclick = () => { el.querySelector('.a_ask').style.display = 'none'; el.querySelector('.a_btns').style.display = 'flex'; };
+      el.querySelector('.a_yes').onclick = async () => { el.querySelector('.a_yes').disabled = true; try { await fn(); } catch (e) { toast(e.message); el.querySelector('.a_yes').disabled = false; } }; };
+    el.querySelector('.a_save').onclick = async () => {
+      const v = vals(el);
+      try { const r = await post({ action: 'saveAccount', oldName: old, ...v }); if (old === DATA.me && v.name !== old) store.set('user', v.name); await done('保存しました', r.pw ? { name: v.name, pw: r.pw } : null); }
+      catch (e) { toast(e.message); }
     };
-    const del = tr.querySelector('.a_del');
-    if (del) del.onclick = () => { if (confirm(`「${tr.dataset.n}」のアカウントを削除します（ログインできなくなります。物件や訪問記録は消えません）。よろしいですか？`)) run({ action: 'deleteAccount', name: tr.dataset.n }, '削除しました'); };
+    const rs = el.querySelector('.a_reset');
+    if (rs) rs.onclick = () => ask(`「${old}」のパスワードを作り直しますか？（今のパスワードは使えなくなります${old === DATA.me ? '。この端末は新しいパスワードで入ったままになります' : ''}）`, async () => {
+      const r = await post({ action: 'resetPw', name: old }); if (old === DATA.me) store.set('pw', r.pw); await done('パスワードを作り直しました', { name: old, pw: r.pw }); });
+    const del = el.querySelector('.a_del');
+    if (del) del.onclick = () => ask(`「${old}」のアカウントを削除しますか？（ログインできなくなります。物件・訪問記録・予定は消えません）`, async () => { await post({ action: 'deleteAccount', name: old }); await done('削除しました'); });
   });
-  $('#n_gen').onclick = () => { $('#n_pw').value = genPw($('#n_name').value.trim()); };
-  $('#n_add').onclick = () => run({ action: 'saveAccount', isNew: true, name: $('#n_name').value.trim(), kind: $('#n_kind').value, newPw: $('#n_pw').value.trim(), worker: $('#n_w').value.trim() }, '追加しました');
+  $('#n_add').onclick = async () => {
+    const v = vals($('#acc_new')); if (!v.name) { toast('名前を入れてください'); return; }
+    try { const r = await post({ action: 'saveAccount', isNew: true, ...v }); await done('追加しました', r.pw ? { name: v.name, pw: r.pw } : null); } catch (e) { toast(e.message); }
+  };
 }
 // ⚙設定：めったに変えないものをまとめる（Yoko 12/23）。予定の表示（並べる人・順番・週の始まり）、アカウントの管理（管理用だけ）、ログアウト
 function openSettings() {
@@ -1461,12 +1478,26 @@ function openSettings() {
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
   $('#s_title').innerHTML = '設定';
   $('#s_body').innerHTML = (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
-    (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更（管理用のアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
+    (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更、パスワードの再発行（管理の印があるアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
+    `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
+      <label class="fl2">新しいパスワード（6文字以上）<input class="f" id="pw_new" type="password" autocomplete="new-password"></label>
+      <label class="fl2">新しいパスワード（もう一度）<input class="f" id="pw_new2" type="password" autocomplete="new-password"></label>
+      <div class="row" style="justify-content:flex-end"><button class="btn sub" id="pw_go">パスワードを変える</button></div></div>` +
     `<div class="sec"><h3>ログイン</h3>${line('👤 <b>' + esc(store.get('user') || '') + '</b> でログイン中' + (DATA && DATA.viewAs ? `（いまは「${esc(DATA.viewAs)}」の見え方を表示中）` : ''), 'st_out', 'ログアウト')}</div>`;
   $('#sheet').classList.add('open');
   if ($('#st_who')) $('#st_who').onclick = openCalWho;
-  if ($('#st_acc')) $('#st_acc').onclick = openAdmin;
+  if ($('#st_acc')) $('#st_acc').onclick = () => openAdmin(); // 引数なしで（引数は「いま作ったパスワード」を見せるときだけ）
   $('#st_out').onclick = askLogout;
+  // 自分のパスワードを変える（今のパスワードをもう一度入れる。変えたら、この端末は新しいパスワードで入ったままにする）
+  $('#pw_go').onclick = async () => {
+    const cur = $('#pw_cur').value, nw = $('#pw_new').value, nw2 = $('#pw_new2').value;
+    if (!cur || !nw) { toast('今のパスワードと新しいパスワードを入れてください'); return; }
+    if (nw !== nw2) { toast('新しいパスワードが2つの欄で違っています'); return; }
+    if (nw.length < 6) { toast('パスワードは6文字以上にしてください'); return; }
+    const b = $('#pw_go'); b.disabled = true;
+    try { await post({ action: 'changePw', cur, newPw: nw }); store.set('pw', nw); toast('パスワードを変えました'); $('#s_close').click(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  };
 }
 $('#settings').onclick = openSettings;
 // 👤 を押したら「ログアウトしますか？」（別の人で入り直すときに使う。ほぼ使わないので右上に置いた）
