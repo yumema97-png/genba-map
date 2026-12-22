@@ -316,7 +316,9 @@ begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
   if r <> 'meeting' and b ? 'fields' then b := jsonb_set(b, '{fields}', (b -> 'fields') - '金額'); end if;
-  if p_action in ('listAccounts', 'saveAccount', 'deleteAccount', 'setSharedPw', 'resetPw') and not adm then
+  -- アカウントの一覧を見る・追加する、会社休日を決めるのは社内のだれでも（Yoko 2026-12-22）。
+  -- いまあるアカウントの変更・削除、パスワードの再発行は、管理の印があるアカウントだけ。外注はこの下で全部止まる
+  if p_action in ('deleteAccount', 'setSharedPw', 'resetPw') and not adm then
     return jsonb_build_object('ok', false, 'error', '管理の印があるアカウントだけ使えます');
   end if;
   if r = 'worker' then
@@ -443,6 +445,12 @@ begin
     if nm in ('検査', '会社休日') then return jsonb_build_object('ok', false, 'error', 'その名前は予定の特別な行に使っているので付けられません'); end if;
     if kind not in ('admin', 'staff', 'worker') then return jsonb_build_object('ok', false, 'error', '種別が不正です'); end if;
     is_new := not exists (select 1 from accounts where "名前" = v);
+    -- 管理の印がない人は、追加だけ（社内か外注。管理・金額の印は付けられない。共用アカウントも作れない）
+    if not adm then
+      if not is_new then return jsonb_build_object('ok', false, 'error', case when (b ->> 'isNew')::boolean is true then '同じ名前の人がいます' else 'いまあるアカウントを変えられるのは、管理の印があるアカウントだけです' end); end if;
+      if kind = 'admin' then return jsonb_build_object('ok', false, 'error', '共用のアカウントは、管理の印があるアカウントだけが作れます'); end if;
+      b := b || jsonb_build_object('admin', false, 'money', false);
+    end if;
     if (b ->> 'isNew')::boolean is true and not is_new then return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます（変えるときは一覧の「保存」で）'); end if;
     if nm <> v and exists (select 1 from accounts where "名前" = nm) then return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます'); end if;
     f_admin := kind <> 'worker' and coalesce((b ->> 'admin')::boolean, false);
@@ -517,9 +525,8 @@ begin
     if eid is not null then
       select * into ev from events where id = eid;
       if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
-      if not adm and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ変えられます'); end if;
       -- 変えられるのは、作った人・参加者だけ（Yoko 2026-12-22）。共用の管理用アカウント（種別 admin＋管理の印）は別＝参加者になれないので片付け用。社内の人の管理の印では通さない。「検査」の予定は社内のだれでも（あとから一緒に行く人が自分を足すため）
-      if not ((adm and a ->> 'kind' = 'admin') or ev."作成者" = u or u = any(ev."参加者") or ev."参加者" @> array['検査']) then
+      if not ((adm and a ->> 'kind' = 'admin') or ev."作成者" = u or u = any(ev."参加者") or ev."参加者" && array['検査', '会社休日']) then
         return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが変えられます');
       end if;
       -- 開いたあとにほかの人が変えていたら止める（後から保存した人が、先の人の変更を黙って消さないように）。base＝画面が開いたときの更新日時
@@ -532,10 +539,10 @@ begin
       return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site);
     end if;
     -- 参加者：社内のアカウントだけ（管理用の業務部・管理者と外注は入れない＝Yoko 2026-12-23）。もとから入っていた名前は、アカウントが消えていても残す。
-    -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、管理の印があるアカウントだけが付けられる
+    -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、社内のだれでも付けられる（2026-12-22〜。前は管理の印だけ）
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
-      where x = '検査' or (x = '会社休日' and adm)
+      where x = '検査' or x = '会社休日'
          or exists (select 1 from accounts where "名前" = x and "種別" = 'staff')
          or (eid is not null and x <> '会社休日' and x = any(ev."参加者"));
     -- だれも選んでいないとき：社内の人なら自分の予定にする。管理用のアカウントは参加者になれないので選んでもらう
@@ -578,11 +585,8 @@ begin
 
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
-    if not adm and exists (select 1 from events where id = eid and "参加者" @> array['会社休日']) then
-      return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ消せます');
-    end if;
     -- 消せるのも、作った人・参加者（と共用の管理用アカウント）だけ（「検査」の予定は社内のだれでも）。saveEvent と同じ決まり
-    if exists (select 1 from events where id = eid and not ((adm and a ->> 'kind' = 'admin') or "作成者" = u or u = any("参加者") or "参加者" @> array['検査'])) then
+    if exists (select 1 from events where id = eid and not ((adm and a ->> 'kind' = 'admin') or "作成者" = u or u = any("参加者") or "参加者" && array['検査', '会社休日'])) then
       return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが消せます');
     end if;
     delete from events where id = eid;
