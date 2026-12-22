@@ -55,7 +55,9 @@ header select{border:0;border-radius:6px;padding:4px 6px;font-size:12px;max-widt
 .motobar button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer}
 .motobar button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 body.meet header .chip[data-c],body.meet #unvisited{display:none}
-#admin,#meetchip{display:none}body.admin #admin,body.admin #meetchip{display:inline-flex}
+#meetchip{display:none}body.admin #meetchip{display:inline-flex}
+/* ⚙設定 と 👤 はヘッダーの右端へ（めったに使わないので。Yoko 12/23）。外注は設定なし */
+#settings{margin-left:auto}body.worker #settings{display:none}body.worker #who{margin-left:auto}
 .adm{width:100%;border-collapse:collapse;font-size:13px}.adm th,.adm td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
 .adm input{border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:100%;font-family:ui-monospace,Consolas,monospace}
 .adm td.b{white-space:nowrap;text-align:right}
@@ -303,9 +305,9 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
   <span class="chip" id="addsite">＋物件</span>
   <span class="chip" id="reload">更新</span>
   <span class="chip tog" id="meetchip" title="金額入りの会議用の表示に切り替える（この端末で覚えます）">会議表示</span>
-  <span class="chip" id="admin" title="アカウントとパスワードの管理（管理用で入ったときだけ）">⚙管理</span>
   <select id="viewas" title="ほかの人のアカウントで、どう見えているかを見る（見るだけ）"></select>
-  <span class="chip" id="who" title="記録者を切り替える"></span>
+  <span class="chip" id="settings" title="予定の表示（並べる人・順番）、アカウントの管理（管理用だけ）">⚙設定</span>
+  <span class="chip" id="who" title="いまログインしている人。押すとログアウト"></span>
 </header>
 <div id="vabar"><span id="va_t"></span><button id="va_back">戻る</button></div>
 <div id="map"></div>
@@ -759,7 +761,7 @@ function renderCal() {
     body = `<div class="wwrap"><table class="wt${mp ? ' mp' : ''}"${mp ? ` style="min-width:${68 + days.length * 92}px"` : ''}><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === today ? 'td' : dcls(d).trim()}" data-hd="${d}" style="cursor:pointer" title="${esc(holName(d))}">${mp ? '' : +d.slice(5, 7) + '/'}${+d.slice(8, 10)}（${WD[dateOf(d).getDay()]}）${holName(d) ? `<div style="font-size:10px;font-weight:400">${esc(holName(d))}</div>` : ''}</th>`).join('')}</tr></thead><tbody>` +
       (calSites ? `<tr><th class="nm" style="color:#b3261e">${INSP}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${INSP}">${dayItems(d, INSP).map(e => evChip(e, d, INSP)).join('')}${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
       names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d, n)).join('')}</td>`).join('')}</tr>`).join('') +
-      `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（「表示する人」で選んでください）</div>'}`;
+      `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（右上の「⚙設定」→ 予定の表示 で選んでください）</div>'}`;
   }
   if (calQ) {
     const words = calQ.split(/\s+/).filter(Boolean);
@@ -777,7 +779,6 @@ function renderCal() {
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
     `<span class="tg${calView === 'month' ? ' on' : ''}" data-v="month">月</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span><span class="tg${calView === 'week' ? ' on' : ''}" data-v="week">週（人別）</span>` +
-    (calView !== 'month' && !WORKER ? '<span class="tg" id="c_who">表示する人</span>' : '') +
     `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + `<div class="cbody">${body}</div>`;
@@ -1454,7 +1455,30 @@ async function openAdmin() {
   $('#n_gen').onclick = () => { $('#n_pw').value = genPw($('#n_name').value.trim()); };
   $('#n_add').onclick = () => run({ action: 'saveAccount', isNew: true, name: $('#n_name').value.trim(), kind: $('#n_kind').value, newPw: $('#n_pw').value.trim(), worker: $('#n_w').value.trim() }, '追加しました');
 }
-$('#admin').onclick = openAdmin;
+// ⚙設定：めったに変えないものをまとめる（Yoko 12/23）。予定の表示（並べる人・順番・週の始まり）、アカウントの管理（管理用だけ）、ログアウト
+function openSettings() {
+  flushFlags(); cancelPick(); curSite = null;
+  const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
+  $('#s_title').innerHTML = '設定';
+  $('#s_body').innerHTML = (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
+    (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更（管理用のアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
+    `<div class="sec"><h3>ログイン</h3>${line('👤 ' + esc(store.get('user') || '') + ' でログイン中', 'st_out', 'ログアウト')}</div>`;
+  $('#sheet').classList.add('open');
+  if ($('#st_who')) $('#st_who').onclick = openCalWho;
+  if ($('#st_acc')) $('#st_acc').onclick = openAdmin;
+  $('#st_out').onclick = askLogout;
+}
+$('#settings').onclick = openSettings;
+// 👤 を押したら「ログアウトしますか？」（別の人で入り直すときに使う。ほぼ使わないので右上に置いた）
+function askLogout() {
+  flushFlags(); cancelPick(); curSite = null;
+  $('#s_title').innerHTML = `ログアウトしますか？<small>👤 ${esc(store.get('user') || '')} でログイン中</small>`;
+  $('#s_body').innerHTML = `<div class="sec"><div style="margin-bottom:10px">ログアウトすると、次に使うときにパスワードを入れ直します。別の人のアカウントで入り直すときもここからです。</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn sub" id="lo_no">やめる</button><button class="btn" id="lo_yes" style="background:var(--red)">ログアウトする</button></div></div>`;
+  $('#sheet').classList.add('open');
+  $('#lo_no').onclick = () => $('#s_close').click();
+  $('#lo_yes').onclick = () => { VIEW_AS = ''; store.set('pw', ''); store.set('user', ''); store.set('cache', ''); $('#s_close').click(); showLogin(); };
+}
 $('#meetchip').onclick = () => { store.set('meet', MEET ? '0' : '1'); build(); };
 // ほかの人の見え方（管理用だけ）。サーバーがその人の分だけ返す。書き込みは止める
 const setViewAs = async name => { VIEW_AS = name; flushFlags(); cancelPick(); $('#sheet').classList.remove('open'); curSite = null; const r = await load(true); if (r === 'ok' && name) toast(`「${name}」の見え方にしました`); };
@@ -1553,7 +1577,7 @@ $('#loginf').onsubmit = async e => {
     $('#login').style.display = 'none'; $('#who').textContent = '👤 ' + j.me; build(); setHH(); autoLocate();
   } catch (err) { $('#l_msg').textContent = '通信エラー'; }
 };
-$('#who').onclick = () => showLogin();
+$('#who').onclick = askLogout;
 
 // ===== ほかの人の変更をすぐ反映（Supabase のリアルタイム） =====
 // サーバーは「変わった」とだけ知らせてくる（中身は流れない）。受けたら少し待ってから読み直す
