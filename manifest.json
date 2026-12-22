@@ -1,6 +1,6 @@
 {
-  "name": "現場マップ",
-  "short_name": "現場マップ",
+  "name": "業務アプリ",
+  "short_name": "業務アプリ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

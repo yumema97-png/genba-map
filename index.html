@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2b2f36">
-<meta name="apple-mobile-web-app-title" content="現場マップ">
-<title>現場マップ</title>
+<meta name="apple-mobile-web-app-title" content="業務アプリ">
+<title>業務アプリ</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -307,7 +307,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 </head>
 <body>
 <div id="login"><form id="loginf">
-  <h2>現場マップ</h2>
+  <h2>業務アプリ</h2>
   <label>パスワード<input id="l_pw" class="f" type="password" autocomplete="current-password"></label>
   <div style="font-size:11px;color:var(--muted)">自分のパスワードを入れてください。記録はそのパスワードの人の名前で残ります</div>
   <button class="btn" type="submit">開く</button>
@@ -315,7 +315,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 </form></div>
 
 <header>
-  <h1>現場マップ<small id="impinfo" class="imp"></small></h1>
+  <h1>業務アプリ<small id="impinfo" class="imp"></small></h1>
   <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span><span data-t="hist">履歴</span><span data-t="cal">予定</span></div>
   <span class="chip" data-c="赤"><i class="dot" style="background:var(--red)"></i>60日 <b></b></span>
   <span class="chip" data-c="黄"><i class="dot" style="background:var(--yel)"></i>90日 <b></b></span>
@@ -754,10 +754,14 @@ function evState(e, m) {
   if (!who) return 'yes';
   return e.ans[who] || (e['作成者'] === who ? 'yes' : '');
 }
+// 予定を変えたり消したりできるのは、作った人と参加者だけ（サーバーも同じ。2026-12-22）。「検査」の予定は社内のだれでも。
+// 共用の管理用アカウント（参加者になれない＝members に居ない＋管理の印）は片付け用にどれでも
+const evCan = e => !WORKER && !DATA.viewAs && (e['作成者'] === myName() || e.mem.includes(myName()) || e.mem.includes(INSP)
+  || (ADMIN && !(DATA.members || []).some(m => (m.name || m) === myName())));
 const canDrag = () => innerWidth >= 700 && !WORKER && !DATA.viewAs; // ドラッグはPCだけ
 const evChip = (e, d, m) => e.kind === 'site'
   ? `<div class="ec sd" data-site="${esc(e.site)}" data-d="${e.d1}" data-t="${e.t1}" data-k="${e.lb}" title="${esc(e.label)}（押すと担当者を入れられます）">${e.t1 ? e.t1 + ' ' : ''}${esc(e.label)}</div>`
-  : `<div class="ec${evState(e, m) === 'no' ? ' no' : ''}${evState(e, m) === '' ? ' pend' : ''}" data-ev="${e.id}"${canDrag() ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
+  : `<div class="ec${evState(e, m) === 'no' ? ' no' : ''}${evState(e, m) === '' ? ' pend' : ''}" data-ev="${e.id}"${canDrag() && evCan(e) ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
 function renderCal() {
   if (!DATA || !$('#calpage')) return;
   if (WORKER) { if (document.body.classList.contains('cal')) showTab('map'); return; } // 外注は予定なし
@@ -1048,7 +1052,7 @@ function openEvent(id, init) {
   const e = id ? evList().find(x => x.id === id) : null; if (id && !e) { toast('その予定は見つかりません'); return; }
   if (e && e.mem.includes(HOLI)) return openHoli(); // 会社休日は設定の「会社休日」で見る・決める（予定の画面では扱わない。Yoko 12/22）
   const isHoli = false;
-  const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine) && !(e && isHoli && !holiOk());
+  const mine = myName(), can = !DATA.viewAs && (!e || evCan(e)) && !(e && isHoli && !holiOk());
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
     : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: (init.members || [mine]).filter(n => n === INSP || (DATA.members || []).some(m => m.name === n)), place: '', memo: '', color: init.color || ECOL[0] };
@@ -1073,7 +1077,7 @@ function openEvent(id, init) {
     <div class="gps" id="ev_colnote" style="margin-bottom:8px;display:none">色：検査の予定は赤で表示されます</div>
     ${can ? `<div class="row" id="ev_btns" style="justify-content:space-between">${e ? '<button class="btn sub danger" id="ev_del" style="border:1px solid var(--red)">削除</button>' : '<span></span>'}<button class="btn" id="ev_save">保存</button></div>
     <div class="row" id="ev_inspask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">件名が検査のようですが、参加者の「検査」にチェックがありません。検査の行（赤）にも出しますか？</span><span><button class="btn" id="ev_inspyes" style="background:var(--red)">検査に入れて保存</button> <button class="btn sub" id="ev_inspno">このまま保存</button></span></div>
-    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は、管理の印があるアカウントだけが変えられます' : 'ほかの人が入れた予定は見るだけです（回答はできます）'}</div>`}
+    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は、管理の印があるアカウントだけが変えられます' : 'この予定は見るだけです（変えられるのは、作った人と参加者だけ）'}</div>`}
     ${e ? `<div class="gps" style="margin-top:6px">作成 ${esc(e['作成者'])} ${esc(String(e['作成日時'] || '').slice(0, 16).replace('T', ' '))}${e['更新日時'] && e['更新日時'] !== e['作成日時'] ? `／更新 ${esc(e['更新者'])} ${esc(String(e['更新日時']).slice(0, 16).replace('T', ' '))}` : ''}</div>` : ''}</div>`;
   $('#sheet').classList.add('open');
   const B = $('#s_body'), tog = () => { const a = $('#ev_all').checked; $('#ev_t1').style.display = $('#ev_t2').style.display = a ? 'none' : ''; };
