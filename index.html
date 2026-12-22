@@ -309,7 +309,6 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
   <span class="chip" id="addsite">＋物件</span>
   <span class="chip" id="reload">更新</span>
   <span class="chip tog" id="meetchip" title="金額入りの会議用の表示に切り替える（この端末で覚えます）">会議表示</span>
-  <select id="viewas" title="ほかの人のアカウントで、どう見えているかを見る（見るだけ）"></select>
   <span class="chip" id="settings" title="予定の表示（並べる人・順番）、アカウントの管理（管理用だけ）、ログアウト">⚙設定</span>
   <span class="chip" id="who" title="いまログインしている人。押すとログアウト"></span>
 </header>
@@ -457,16 +456,9 @@ function build() {
   document.body.classList.toggle('meet', MEET);
   document.body.classList.toggle('worker', WORKER);
   if (DATA.me && !DATA.viewAs) { store.set('user', DATA.me); $('#who').textContent = '👤 ' + DATA.me; } // 記録者＝パスワードの人（2026-11-16〜）
-  // 管理用だけ：ほかの人の見え方に切り替える（viewList は管理用で入ったときだけ返る）
+  // 「ほかの人の見え方」の切り替えは外した（Yoko 12/22）。VIEW_AS はいつも空。サーバーの p_as と viewAs まわりの分岐は残してあるが使っていない
   document.body.classList.toggle('realadmin', !!DATA.viewList);
   document.body.classList.toggle('viewas', !!DATA.viewAs);
-  if (DATA.viewList) {
-    const KN = { admin: '管理用', staff: '社内', worker: '外注' }, me = store.get('user');
-    $('#viewas').innerHTML = `<option value="">👁 見え方：自分</option>` + DATA.viewList.filter(a => a.name !== me).map(a => `<option value="${esc(a.name)}">👁 ${esc(a.name)}（${KN[a.kind] || a.kind}）</option>`).join('');
-    $('#viewas').value = DATA.viewAs || '';
-    $('#va_t').textContent = DATA.viewAs ? `「${DATA.viewAs}」の見え方を表示中（見るだけ。記録・変更はできません）` : '';
-    if (DATA.viewAs) $('#who').textContent = `👤 ${me}（${DATA.viewAs}の見え方）`;
-  }
   const am = {}; (DATA.amounts || []).forEach(a => am[a['現場名']] = a['金額（千円）']);
   const dw = {}; (DATA.drawings || []).forEach(x => (dw[x['現場名']] = dw[x['現場名']] || []).push(x));
   const motos = new Set(), workers = new Set();
@@ -912,11 +904,47 @@ function openDay(d) {
   $('#s_body').querySelectorAll('[data-ev]').forEach(x => x.onclick = () => openEvent(+x.dataset.ev));
   $('#s_body').querySelectorAll('[data-site]').forEach(x => x.onclick = () => openInsp(x.dataset));
 }
+// 会社休日を決める画面（設定 → 会社休日。Yoko 12/22）。中身は参加者が「会社休日」だけの予定（events）。決められるのは管理の印がある人だけで、ほかの人は見るだけ
+function openHoli() {
+  flushFlags(); cancelPick(); curSite = null;
+  const can = holiOk(), today = ymdOf(new Date()), dj = d => `${d.replace(/-/g, '/')}（${WD[dateOf(d).getDay()]}）`;
+  const its = evList().filter(e => e.mem.includes(HOLI)).sort((x, y) => x.d1.localeCompare(y.d1));
+  $('#s_title').innerHTML = `会社休日<small>${can ? '全員のカレンダーでその日が赤くなります' : '決められるのは管理の印があるアカウントだけです'}</small>`;
+  $('#s_body').innerHTML = `<div class="sec"><h3>登録してある休日</h3>${its.map(e => `<div class="row" data-h="${e.id}" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${e.d2 < today ? ';color:var(--muted)' : ''}"><span style="flex:1;min-width:190px"><b>${esc(e['件名'] || HOLI)}</b><br><small>${dj(e.d1)}${e.d2 !== e.d1 ? '〜' + dj(e.d2) : ''}${e.d2 < today ? '　（過ぎた日）' : ''}</small></span>` +
+      (can ? `<span class="hb"><button class="btn sub danger" data-del="${e.id}" style="border:1px solid var(--red)">削除</button></span><span class="hq" style="display:none">削除してもよろしいでしょうか？ <button class="btn" data-yes="${e.id}" style="background:var(--red)">はい</button> <button class="btn sub" data-no="1">いいえ</button></span>` : '') + '</div>').join('') || '<div class="gps">まだありません</div>'}</div>` +
+    (can ? `<div class="sec"><h3>休日を足す</h3><label class="fl2">名前<input class="f" id="ho_t" maxlength="100" placeholder="例：年末年始（空なら「会社休日」）"></label>
+      <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ho_d1"></div>
+      <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ho_d2"></div>
+      <div class="gps" style="margin-bottom:8px">1日だけなら終了は空でもかまいません</div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="ho_add">登録</button></div></div>` : '');
+  $('#sheet').classList.add('open');
+  const B = $('#s_body');
+  B.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const r = b.closest('[data-h]'); r.querySelector('.hb').style.display = 'none'; r.querySelector('.hq').style.display = ''; });
+  B.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const r = b.closest('[data-h]'); r.querySelector('.hq').style.display = 'none'; r.querySelector('.hb').style.display = ''; });
+  B.querySelectorAll('[data-yes]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await post({ action: 'deleteEvent', id: +b.dataset.yes }); toast('削除しました'); await load(true); openHoli(); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  });
+  if (!can) return;
+  $('#ho_d1').onchange = () => { const a = $('#ho_d1').value; if (a && $('#ho_d2').value && $('#ho_d2').value < a) $('#ho_d2').value = a; };
+  $('#ho_add').onclick = async () => {
+    const d1 = $('#ho_d1').value, d2 = $('#ho_d2').value || d1;
+    if (!d1) { toast('開始の日付を入れてください'); return; }
+    if (d2 < d1) { toast('終了が開始より前になっています'); return; }
+    $('#ho_add').disabled = true;
+    try {
+      await post({ action: 'saveEvent', id: '', base: '', title: $('#ho_t').value.trim(), site: '', allday: true, start: `${d1}T00:00`, end: `${d2}T00:00`, members: [HOLI], place: '', memo: '', color: '' });
+      toast('会社休日を登録しました'); await load(true); openHoli();
+    } catch (err) { toast(err.message); $('#ho_add').disabled = false; }
+  };
+}
 // 予定の登録・変更。id なしは新規（init：date / members / site）
 function openEvent(id, init) {
   flushFlags(); cancelPick(); curSite = null; init = init || {};
   const e = id ? evList().find(x => x.id === id) : null; if (id && !e) { toast('その予定は見つかりません'); return; }
-  const isHoli = !!(e ? e.mem.includes(HOLI) : init.holi);
+  if (e && e.mem.includes(HOLI)) return openHoli(); // 会社休日は設定の「会社休日」で見る・決める（予定の画面では扱わない。Yoko 12/22）
+  const isHoli = false;
   const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine) && !(e && isHoli && !holiOk());
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
@@ -930,7 +958,6 @@ function openEvent(id, init) {
     `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
-    ${holiOk() || isHoli ? `<div class="row" style="margin-bottom:8px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_holi"${isHoli ? ' checked' : ''}> 会社の休日にする（全員のカレンダーでこの日が赤くなります）</label></div>` : ''}
     <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div></div>
     <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><input type="time" id="ev_t1" value="${v.t1 || '08:00'}"></div>
     <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><input type="time" id="ev_t2" value="${v.t2 || '17:00'}"></div>
@@ -1443,7 +1470,7 @@ async function openAdmin(shown) {
     (shown ? `<div class="sec" style="border-color:var(--red);background:#fff5f4"><h3>新しいパスワード（今だけ表示）</h3><div>「${esc(shown.name)}」：<b style="font-family:ui-monospace,Consolas,monospace;font-size:20px;user-select:all;letter-spacing:.05em">${esc(shown.pw)}</b></div>
       <div class="gps" style="margin-top:4px">この画面を閉じると、もう表示されません。本人に伝えてください。本人は ⚙設定 の「パスワード」で、自分の好きなものに変えられます。</div></div>` : '') +
     `<div class="sec"><h3>アカウント（${j.accounts.length}）</h3>${j.accounts.map(card).join('')}
-    <div class="gps" style="margin-top:8px">管理＝この画面を使える・会社休日を入れられる・ほかの人の見え方を見られる／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
+    <div class="gps" style="margin-top:8px">管理＝この画面を使える・会社休日を決められる（設定 → 会社休日）／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
     パスワードはここには出ません。忘れた人には「パスワード再発行」で新しいものを作り、その場で1回だけ表示されたものを伝えてください。<br>
     外注は「ログインできる」を外すと、ログインはできず、職人の候補にだけ出ます。</div></div>
     <div class="sec"><h3>アカウントを追加</h3><div class="acc" id="acc_new" style="border:0;padding:0">${fields({ name: '', kind: 'staff', admin: false, money: false, login: true, worker: '' })}
@@ -1479,6 +1506,7 @@ function openSettings() {
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
   $('#s_title').innerHTML = '設定';
   $('#s_body').innerHTML = (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
+    (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
     (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更、パスワードの再発行（管理の印があるアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
       <label class="fl2">新しいパスワード（6文字以上）<input class="f" id="pw_new" type="password" autocomplete="new-password"></label>
@@ -1487,6 +1515,7 @@ function openSettings() {
     `<div class="sec"><h3>ログイン</h3>${line('👤 <b>' + esc(store.get('user') || '') + '</b> でログイン中' + (DATA && DATA.viewAs ? `（いまは「${esc(DATA.viewAs)}」の見え方を表示中）` : ''), 'st_out', 'ログアウト')}</div>`;
   $('#sheet').classList.add('open');
   if ($('#st_who')) $('#st_who').onclick = openCalWho;
+  if ($('#st_holi')) $('#st_holi').onclick = () => openHoli();
   if ($('#st_acc')) $('#st_acc').onclick = () => openAdmin(); // 引数なしで（引数は「いま作ったパスワード」を見せるときだけ）
   $('#st_out').onclick = askLogout;
   // 自分のパスワードを変える（今のパスワードをもう一度入れる。変えたら、この端末は新しいパスワードで入ったままにする）
@@ -1514,7 +1543,6 @@ function askLogout() {
 $('#meetchip').onclick = () => { store.set('meet', MEET ? '0' : '1'); build(); };
 // ほかの人の見え方（管理用だけ）。サーバーがその人の分だけ返す。書き込みは止める
 const setViewAs = async name => { VIEW_AS = name; flushFlags(); cancelPick(); $('#sheet').classList.remove('open'); curSite = null; const r = await load(true); if (r === 'ok' && name) toast(`「${name}」の見え方にしました`); };
-$('#viewas').onchange = e => setViewAs(e.target.value);
 $('#va_back').onclick = () => setViewAs('');
 
 // フォームの切り替えボタン（図面〜搬入）
