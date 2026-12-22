@@ -778,7 +778,7 @@ function renderCal() {
   const DH = 56; // 日：1時間の高さ
   if (calView === 'day') {
     const d = calDay, whos = [INSP, ...calNames()];
-    if (!whos.includes(calWho)) calWho = whos.includes(mine) ? mine : (whos[1] || INSP);
+    calWho = whos.includes(mine) ? mine : INSP; // 日は自分の分だけ見る（人は選ばない。Yoko 12/22）。管理用のアカウントは参加者になれないので「検査」の分を出す
     const who = calWho, isI = who === INSP, hn = holName(d), wd = dateOf(d).getDay();
     ttl = `${d.slice(0, 4) !== today.slice(0, 4) ? +d.slice(0, 4) + '/' : ''}${+d.slice(5, 7)}/${+d.slice(8, 10)}（${WD[wd]}）`;
     const its = dayItems(d, who), sd = isI ? sds.filter(x => x.d1 === d) : [];
@@ -794,7 +794,7 @@ function renderCal() {
       const e = b.e, s2 = evState(e, who);
       return `<div class="ec db${s2 === 'no' ? ' no' : ''}${s2 === '' ? ' pend' : ''}" data-ev="${e.id}" style="--c:${esc(evColor(e))};${st}">${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}<small>${e.d1 === d ? e.t1 : ''}〜${e.d2 === d ? e.t2 : ''}${e.mem.length > 1 ? '　' + esc(e.mem.filter(n => n !== who).join('、')) : ''}</small></div>`; };
     const nowM = d === today ? new Date().getHours() * 60 + new Date().getMinutes() : -1;
-    body = `<div class="dwrap"><div class="dhead"><div class="dd${wd === 0 || hn ? ' sun' : wd === 6 ? ' sat' : ''}">${esc(who)}${isI ? 'の予定' : 'さんの予定'}<small>${hn ? esc(hn) + '　' : ''}${allday.length + sd.filter(x => !x.t1).length ? '終日：' : ''}</small></div>` +
+    body = `<div class="dwrap"><div class="dhead"><div class="dd${wd === 0 || hn ? ' sun' : wd === 6 ? ' sat' : ''}">${isI ? '検査の予定' : '自分の予定'}<small>${hn ? esc(hn) + '　' : ''}${allday.length + sd.filter(x => !x.t1).length ? '終日：' : ''}</small></div>` +
       allday.map(e => evChip(e, d, who)).join('') + sd.filter(x => !x.t1).map(x => evChip(x, d)).join('') + '</div>' +
       `<div class="dgrid${wk(d)}" data-d="${d}">${Array.from({ length: 23 }, (_, i) => `<span class="hl" style="top:${(i + 1) * DH}px">${i + 1}:00</span>`).join('')}` +
       bl.map(blk).join('') + (nowM >= 0 ? `<div class="now" style="top:${nowM / 60 * DH}px"></div>` : '') + '</div></div>';
@@ -838,7 +838,6 @@ function renderCal() {
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
     `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="1人の1日を時間で見る">日</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
-    (calView === 'day' && !calQ ? `<select id="c_dwho" class="f" style="width:auto;padding:4px 6px;font-weight:700">${[INSP, ...calNames()].map(n => `<option${n === calWho ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '') +
     `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + `<div class="cbody">${body}</div>`;
@@ -847,7 +846,6 @@ function renderCal() {
   // 日：同じ日・同じ人を描き直したときは見ていた位置を保つ。開いたとき・日や人を変えたときは、今日なら今の2時間前、ほかの日は7時から見せる
   const dw = pg.querySelector('.dwrap');
   if (dw) dw.scrollTop = keepY >= 0 ? keepY : Math.max(0, (calDay === today ? new Date().getHours() - 2 : 7) * DH);
-  if ($('#c_dwho')) $('#c_dwho').onchange = () => { calWho = $('#c_dwho').value; renderCal(); };
   pg.querySelectorAll('.dwrap .ec').forEach(ch => ch.onclick = ev => { ev.stopPropagation(); if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openInsp(ch.dataset); });
   const dg = pg.querySelector('.dgrid');
   if (dg) dg.onclick = ev => { // 空いている所を押すと、その時刻（30分単位）・その人で新しい予定
