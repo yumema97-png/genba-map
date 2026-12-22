@@ -890,7 +890,7 @@ function openEvent(id, init) {
   const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine) && !(e && isHoli && !holiOk());
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
-    : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: init.members || [mine], place: '', memo: '', color: init.color || ECOL[0] };
+    : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: (init.members || [mine]).filter(n => n === INSP || (DATA.members || []).some(m => m.name === n)), place: '', memo: '', color: init.color || ECOL[0] };
   const mark = n => e ? (e.ans[n] === 'yes' ? ' ✓' : e.ans[n] === 'no' ? ' ✕' : '') : '';
   const names = [...new Set([INSP, ...(DATA.members || []).map(m => m.name), ...v.mem])].filter(n => n !== HOLI); // 先頭は「検査」（検査の予定はここにチェック）
   const siteObj = v.site ? (DATA.sitesX || []).find(x => x['現場名'] === v.site) : null;
@@ -904,7 +904,7 @@ function openEvent(id, init) {
     <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div></div>
     <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><input type="time" id="ev_t1" value="${v.t1 || '08:00'}"></div>
     <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><input type="time" id="ev_t2" value="${v.t2 || '17:00'}"></div>
-    <div id="ev_norm2"><div class="gps" style="margin-bottom:3px">参加者${e ? '（✓参加 ✕不参加）' : ''}</div>
+    <div id="ev_norm2"><div class="gps" style="margin-bottom:3px;display:flex;gap:12px;align-items:center">参加者${e ? '（✓参加 ✕不参加）' : ''}${WORKER ? '' : '<label style="color:var(--fg);font-size:13px"><input type="checkbox" id="ev_everyone"> 全員</label>'}</div>
     ${WORKER ? `<div style="margin-bottom:8px">${v.mem.map(n => esc(n) + mark(n)).join('、')}</div>` : `<div class="mems">${names.map(n => `<label><input type="checkbox" value="${esc(n)}"${v.mem.includes(n) ? ' checked' : ''}>${esc(n)}${mark(n)}</label>`).join('')}</div>`}
     </div><label class="fl2">場所<input class="f" id="ev_place" maxlength="200" value="${esc(v.place)}"></label>
     <label class="fl2">メモ<textarea id="ev_memo" maxlength="2000" rows="3">${esc(v.memo)}</textarea></label>
@@ -927,6 +927,10 @@ function openEvent(id, init) {
   const inspBox = [...B.querySelectorAll('.mems input')].find(x => x.value === INSP);
   const colTog = () => { const on = inspBox ? inspBox.checked : v.mem.includes(INSP); $('#ev_colwrap').style.display = on ? 'none' : ''; $('#ev_colnote').style.display = on ? '' : 'none'; };
   colTog(); if (inspBox) inspBox.onchange = colTog;
+  // 「全員」：人のチェックをまとめて付ける・外す（「検査」は別。全員そろっていれば自動でチェックが付く）
+  const people = [...B.querySelectorAll('.mems input')].filter(x => x.value !== INSP), evAll = $('#ev_everyone');
+  if (evAll) { const sync = () => { evAll.checked = people.length > 0 && people.every(x => x.checked); }; sync();
+    evAll.onchange = () => people.forEach(x => { if (!x.disabled) x.checked = evAll.checked; }); people.forEach(x => (x.onchange = sync)); }
   // 会社の休日にするとき：終日・参加者・色は要らないので隠す
   const holiTog = () => { const h = $('#ev_holi') && $('#ev_holi').checked; $('#ev_norm1').style.display = $('#ev_norm2').style.display = h ? 'none' : ''; if (h) { $('#ev_colwrap').style.display = 'none'; $('#ev_colnote').style.display = 'none'; $('#ev_t1').style.display = $('#ev_t2').style.display = 'none'; } else { colTog(); tog(); } };
   holiTog(); if ($('#ev_holi')) $('#ev_holi').onchange = holiTog;
