@@ -18,6 +18,12 @@ create table if not exists accounts (
 alter table accounts add column if not exists "種別" text not null default 'worker';
 -- その人の画面の設定（2026-12-23〜。予定の「表示する人」の並び順など。同じアカウントならスマホでもPCでも同じになるように、端末ではなくここに持つ）
 alter table accounts add column if not exists "設定" jsonb not null default '{}';
+-- 権限の印（2026-12-23〜 Yoko）。種別とは別に、アカウントごとに付ける。
+--   管理＝アカウントの追加・変更・削除・パスワードの再発行、会社休日の登録、ほかの人の見え方を見る
+--   金額＝金額が見える（会議表示。画面の role が meeting になる）
+-- 種別は今までどおり：admin＝共用のアカウント（予定の参加者にならない）／staff＝社内の人／worker＝外注（印は付けられない）
+alter table accounts add column if not exists "管理" boolean not null default false;
+alter table accounts add column if not exists "金額" boolean not null default false;
 -- パスワードの間違いの記録（同じ所から15分に20回まちがえたら15分止める）
 create table if not exists auth_fail (at timestamptz not null default now(), ip text not null default '');
 
@@ -106,12 +112,25 @@ $$ select array['図面','ELV','見積','受注','発注','着工','設置','下
 create or replace function _edit_keys() returns text[] language sql immutable as
 $$ select array['元請','職人','消検月','注意点'] || _flag_keys() $$;
 
--- だれか（パスワードから）。role: meeting（管理用）/ normal（社内）/ worker（外注）/ ''。name＝記録者の名前
+-- だれか。role: meeting（金額が見える）/ normal / worker（外注）/ ''。name＝記録者の名前。admin＝管理の印
+create or replace function _acct_j(p_name text) returns jsonb language sql stable as $$
+  select jsonb_build_object('role', case when "種別" = 'worker' then 'worker' when "金額" then 'meeting' else 'normal' end,
+                            'name', "名前", 'worker', coalesce(nullif("担当名", ''), "名前"),
+                            'admin', ("管理" and "種別" <> 'worker'), 'kind', "種別")
+  from accounts where "名前" = p_name $$;
 create or replace function _auth(p_pw text) returns jsonb language sql stable as $$
-  select coalesce((
-    select jsonb_build_object('role', case "種別" when 'admin' then 'meeting' when 'staff' then 'normal' else 'worker' end,
-                              'name', "名前", 'worker', coalesce(nullif("担当名", ''), "名前"))
-    from accounts where coalesce(p_pw, '') <> '' and "パスワード" = p_pw limit 1), jsonb_build_object('role', '')) $$;
+  select coalesce((select _acct_j("名前") from accounts where coalesce(p_pw, '') <> '' and "パスワード" = p_pw limit 1), jsonb_build_object('role', '')) $$;
+-- 新しいパスワードを作る（8文字。まぎらわしい 0 o 1 l i は使わない。ほかの人と重ならないもの）。作ったものは、その返事で1回だけ画面に返す
+create or replace function _gen_pw() returns text language plpgsql as $$
+declare c text := 'abcdefghjkmnpqrstuvwxyz23456789'; h text; p text; i int;
+begin
+  loop
+    h := replace(gen_random_uuid()::text, '-', ''); p := '';
+    for i in 1..8 loop p := p || substr(c, 1 + (('x' || substr(h, 2 * i - 1, 2))::bit(8)::int % length(c)), 1); end loop;
+    exit when not exists (select 1 from accounts where "パスワード" = p);
+  end loop;
+  return p;
+end $$;
 
 -- 接続元のIP。x-forwarded-for の先頭は送る側が好きに書けるので使わない（2026-11-17 確認）。
 -- cf-connecting-ip は Cloudflare が付け直す（送る側が付けると 403 で弾かれる）
@@ -177,11 +196,9 @@ create or replace function load(p_pw text, p_as text default '') returns jsonb l
 declare a jsonb := _auth_try(p_pw); r text := a ->> 'role'; w text := a ->> 'worker'; mine text[]; real_admin boolean := false; va jsonb; me_real text := a ->> 'name';
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
-  real_admin := r = 'meeting';
+  real_admin := coalesce((a ->> 'admin')::boolean, false); -- 管理の印がある人だけ、ほかの人の見え方を見られる
   if real_admin and coalesce(p_as, '') <> '' and p_as <> (a ->> 'name') then
-    select jsonb_build_object('role', case "種別" when 'admin' then 'meeting' when 'staff' then 'normal' else 'worker' end,
-                              'name', "名前", 'worker', coalesce(nullif("担当名", ''), "名前"))
-      into va from accounts where "名前" = p_as;
+    va := _acct_j(p_as);
     if va is null then return jsonb_build_object('ok', false, 'error', 'そのアカウントはありません'); end if;
     a := va; r := a ->> 'role'; w := a ->> 'worker';
   end if;
@@ -191,6 +208,7 @@ begin
   return jsonb_build_object(
     'ok', true, 'role', r,
     'me', a ->> 'name',
+    'admin', coalesce((a ->> 'admin')::boolean, false), -- 管理の印（アカウントの管理・会社休日）。金額が見えるかは role = meeting
     'staff', case when r <> 'worker' then (select coalesce(jsonb_agg(coalesce(nullif("担当名", ''), "名前") order by "名前"), '[]') from accounts where "種別" = 'worker') end,
     'amounts', case when r = 'meeting' then amounts_j() end,
     'sites', (select coalesce(jsonb_agg(s.j order by s.o, s.n), '[]') from all_sites_j() s where r <> 'worker' or s.n = any(mine)),
@@ -272,17 +290,18 @@ declare
   a jsonb := _auth_try(p_pw); r text := a ->> 'role'; b jsonb := coalesce(p_body, '{}'); u text := coalesce(a ->> 'name', ''); -- 記録者はアカウントの名前（p_user は使わない）
   site text := _t(b, 'site'); k text; v text; e text; f jsonb; in_excel boolean; is_manual boolean; n int; nm text; addr text; kind text;
   ev events%rowtype; mem text[]; t1 timestamp; t2 timestamp; eid bigint; moved boolean;
+  adm boolean := coalesce((a ->> 'admin')::boolean, false); is_new boolean; f_admin boolean; f_money boolean; npw text;
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
   if r <> 'meeting' and b ? 'fields' then b := jsonb_set(b, '{fields}', (b -> 'fields') - '金額'); end if;
-  if p_action in ('listAccounts', 'saveAccount', 'deleteAccount', 'setSharedPw') and r <> 'meeting' then
-    return jsonb_build_object('ok', false, 'error', '管理用のアカウントで入ったときだけ使えます');
+  if p_action in ('listAccounts', 'saveAccount', 'deleteAccount', 'setSharedPw', 'resetPw') and not adm then
+    return jsonb_build_object('ok', false, 'error', '管理の印があるアカウントだけ使えます');
   end if;
   if r = 'worker' then
-    if p_action not in ('visit', 'deleteVisit') then return jsonb_build_object('ok', false, 'error', 'この操作はできません（業務部に頼んでください）'); end if;
+    if p_action not in ('visit', 'deleteVisit', 'changePw') then return jsonb_build_object('ok', false, 'error', 'この操作はできません（業務部に頼んでください）'); end if;
     u := a ->> 'name';
-    if not exists (select 1 from all_sites_j() s where s.n = site and (a ->> 'worker') = any(_split(s.j ->> '職人'))) then
+    if p_action in ('visit', 'deleteVisit') and not exists (select 1 from all_sites_j() s where s.n = site and (a ->> 'worker') = any(_split(s.j ->> '職人'))) then
       return jsonb_build_object('ok', false, 'error', '担当の物件ではありません');
     end if;
     if p_action = 'deleteVisit' and _t(b, 'by') <> u then return jsonb_build_object('ok', false, 'error', '自分の記録だけ削除できます'); end if;
@@ -291,7 +310,8 @@ begin
 
   if p_action = 'listAccounts' then
     return jsonb_build_object('ok', true,
-      'accounts', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'pw', "パスワード", 'worker', "担当名", 'kind', "種別")
+      -- パスワードは返さない（2026-12-23〜。管理の人でも他人のパスワードは見られない。忘れたら再発行）。login＝パスワードがあるか
+      'accounts', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'worker', "担当名", 'kind', "種別", 'admin', "管理", 'money', "金額", 'login', "パスワード" <> '')
                    order by case "種別" when 'admin' then 0 when 'staff' then 1 else 2 end, "名前"), '[]') from accounts));
 
   elsif p_action = 'visit' then
@@ -388,40 +408,71 @@ begin
     if n = 0 then return jsonb_build_object('ok', false, 'error', '図面が見つかりません'); end if;
     return jsonb_build_object('ok', true);
 
+  -- アカウントの追加・変更（管理の印がある人だけ）。パスワードはここでは決められない：
+  -- 新しく作ったとき・ログインできるようにしたときだけサーバーが作り、その返事（pw）で1回だけ返す。あとは本人が changePw で変える
   elsif p_action = 'saveAccount' then
-    nm := _t(b, 'name'); kind := coalesce(nullif(_t(b, 'kind'), ''), 'worker');
+    nm := _t(b, 'name'); kind := coalesce(nullif(_t(b, 'kind'), ''), 'worker'); v := coalesce(nullif(_t(b, 'oldName'), ''), nm); -- v＝いまの名前
     if nm = '' then return jsonb_build_object('ok', false, 'error', '名前を入れてください'); end if;
     if nm in ('検査', '会社休日') then return jsonb_build_object('ok', false, 'error', 'その名前は予定の特別な行に使っているので付けられません'); end if;
     if kind not in ('admin', 'staff', 'worker') then return jsonb_build_object('ok', false, 'error', '種別が不正です'); end if;
-    if kind <> 'worker' and _t(b, 'newPw') = '' then return jsonb_build_object('ok', false, 'error', 'パスワードを入れてください'); end if;
-    if kind <> 'admin' and not exists (select 1 from accounts where "種別" = 'admin' and "名前" <> coalesce(nullif(_t(b, 'oldName'), ''), nm)) then
-      return jsonb_build_object('ok', false, 'error', '管理用のアカウントが1つもなくなるので変えられません');
+    is_new := not exists (select 1 from accounts where "名前" = v);
+    if (b ->> 'isNew')::boolean is true and not is_new then return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます（変えるときは一覧の「保存」で）'); end if;
+    if nm <> v and exists (select 1 from accounts where "名前" = nm) then return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます'); end if;
+    f_admin := kind <> 'worker' and coalesce((b ->> 'admin')::boolean, false);
+    f_money := kind <> 'worker' and coalesce((b ->> 'money')::boolean, false);
+    -- 管理の印を持っていてログインできる人が、必ず1人は残るようにする
+    if not f_admin and not exists (select 1 from accounts where "管理" and "種別" <> 'worker' and "パスワード" <> '' and "名前" <> v) then
+      return jsonb_build_object('ok', false, 'error', '管理の印を持つ人が1人もいなくなるので変えられません');
     end if;
-    if kind = 'admin' and _t(b, 'newPw') = '' then return jsonb_build_object('ok', false, 'error', 'パスワードを入れてください'); end if;
-    e := _pw_problem(_t(b, 'newPw'), coalesce(nullif(_t(b, 'oldName'), ''), nm));
-    if e <> '' then return jsonb_build_object('ok', false, 'error', e); end if;
-    if exists (select 1 from accounts where "名前" = nm and "名前" <> coalesce(nullif(_t(b, 'oldName'), ''), nm)) then
-      return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます');
+    npw := null;
+    if is_new then
+      -- 外注は「ログインさせない」（職人の候補に出すだけ）も選べる
+      if kind = 'worker' and (b ->> 'login')::boolean is false then npw := ''; else npw := _gen_pw(); end if;
+      insert into accounts ("名前", "パスワード", "担当名", "メモ", "種別", "管理", "金額")
+      values (nm, npw, case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, _t(b, 'memo'), kind, f_admin, f_money);
+    else
+      select "パスワード" into e from accounts where "名前" = v;
+      if kind = 'worker' and (b ->> 'login')::boolean is false then npw := '';                              -- ログインさせない
+      elsif e = '' and (kind <> 'worker' or (b ->> 'login')::boolean is true) then npw := _gen_pw(); end if;  -- ログインできるようにする
+      update accounts set "名前" = nm, "担当名" = case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end,
+        "種別" = kind, "管理" = f_admin, "金額" = f_money, "パスワード" = coalesce(npw, "パスワード")
+      where "名前" = v;
+      -- 名前を変えたら、予定の参加者・回答・作成者の名前も一緒に直す（直さないと、その人の予定が行に出なくなり、次の保存で参加者から落ちる）
+      if nm <> v then
+        update events set "参加者" = array_replace("参加者", v, nm),
+          "回答" = (case when "回答" ? v then ("回答" - v) || jsonb_build_object(nm, "回答" -> v) else "回答" end),
+          "作成者" = (case when "作成者" = v then nm else "作成者" end)
+        where v = any("参加者") or "作成者" = v;
+      end if;
     end if;
-    if (b ->> 'isNew')::boolean is true and exists (select 1 from accounts where "名前" = nm) then
-      return jsonb_build_object('ok', false, 'error', '同じ名前の人がいます（変えるときは一覧の「保存」で）');
-    end if;
-    update accounts set "名前" = nm, "パスワード" = _t(b, 'newPw'), "担当名" = case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, "種別" = kind
-      where "名前" = coalesce(nullif(_t(b, 'oldName'), ''), nm);
-    get diagnostics n = row_count;
-    -- 名前を変えたら、予定の参加者・回答・作成者の名前も一緒に直す（直さないと、その人の予定が行に出なくなり、次の保存で参加者から落ちる）
-    if n > 0 and _t(b, 'oldName') <> '' and _t(b, 'oldName') <> nm then
-      update events set "参加者" = array_replace("参加者", _t(b, 'oldName'), nm),
-        "回答" = (case when "回答" ? _t(b, 'oldName') then ("回答" - _t(b, 'oldName')) || jsonb_build_object(nm, "回答" -> _t(b, 'oldName')) else "回答" end),
-        "作成者" = (case when "作成者" = _t(b, 'oldName') then nm else "作成者" end)
-      where _t(b, 'oldName') = any("参加者") or "作成者" = _t(b, 'oldName');
-    end if;
-    if n = 0 then insert into accounts values (nm, _t(b, 'newPw'), case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, _t(b, 'memo'), kind); end if;
+    return jsonb_build_object('ok', true, 'pw', nullif(npw, ''));
+
+  -- パスワードの再発行（管理の印がある人だけ。忘れた人に新しいものを作る。好きな値には変えられない）
+  elsif p_action = 'resetPw' then
+    nm := _t(b, 'name');
+    if not exists (select 1 from accounts where "名前" = nm) then return jsonb_build_object('ok', false, 'error', '見つかりません'); end if;
+    npw := _gen_pw();
+    update accounts set "パスワード" = npw where "名前" = nm;
+    return jsonb_build_object('ok', true, 'pw', npw);
+
+  -- 自分のパスワードを変える（だれでも。今のパスワードをもう一度入れてもらう）
+  elsif p_action = 'changePw' then
+    v := coalesce(b ->> 'newPw', '');
+    if coalesce(b ->> 'cur', '') <> p_pw then return jsonb_build_object('ok', false, 'error', '今のパスワードが違います'); end if;
+    if length(v) < 6 or length(v) > 60 or v <> btrim(v) then return jsonb_build_object('ok', false, 'error', 'パスワードは6文字以上にしてください（前後に空白は入れられません）'); end if;
+    if v = p_pw then return jsonb_build_object('ok', false, 'error', '今と同じパスワードです'); end if;
+    -- ほかの人と同じものは使えない（パスワードで人が決まるため）。「だれかが使っている」とは言わない
+    if exists (select 1 from accounts where "パスワード" = v) then return jsonb_build_object('ok', false, 'error', 'そのパスワードは使えません。別のものにしてください'); end if;
+    update accounts set "パスワード" = v where "名前" = u;
     return jsonb_build_object('ok', true);
 
   elsif p_action = 'deleteAccount' then
-    if _t(b, 'name') = (a ->> 'name') then return jsonb_build_object('ok', false, 'error', 'いま入っているアカウントは削除できません'); end if;
-    delete from accounts where "名前" = _t(b, 'name');
+    nm := _t(b, 'name');
+    if nm = u then return jsonb_build_object('ok', false, 'error', 'いま入っているアカウントは削除できません'); end if;
+    if not exists (select 1 from accounts where "管理" and "種別" <> 'worker' and "パスワード" <> '' and "名前" <> nm) then
+      return jsonb_build_object('ok', false, 'error', '管理の印を持つ人が1人もいなくなるので削除できません');
+    end if;
+    delete from accounts where "名前" = nm;
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '見つかりません'); end if;
     return jsonb_build_object('ok', true);
@@ -439,7 +490,7 @@ begin
     if eid is not null then
       select * into ev from events where id = eid;
       if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
-      if not (r = 'meeting' and u = '管理者') and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は「管理者」のアカウントだけ変えられます'); end if;
+      if not adm and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ変えられます'); end if;
       -- 開いたあとにほかの人が変えていたら止める（後から保存した人が、先の人の変更を黙って消さないように）。base＝画面が開いたときの更新日時
       if _t(b, 'base') <> '' and to_char(ev."更新日時", 'YYYY-MM-DD"T"HH24:MI:SS') <> left(_t(b, 'base'), 19) then
         return jsonb_build_object('ok', false, 'error', 'ほかの人がこの予定を変えました（' || ev."更新者" || '）。いったん閉じて、開き直してから直してください');
@@ -450,10 +501,10 @@ begin
       return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site);
     end if;
     -- 参加者：社内のアカウントだけ（管理用の業務部・管理者と外注は入れない＝Yoko 2026-12-23）。もとから入っていた名前は、アカウントが消えていても残す。
-    -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、アカウント「管理者」だけが付けられる（名前で見ているので、アカウント名を変えるときはここも直す）
+    -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、管理の印があるアカウントだけが付けられる
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
-      where x = '検査' or (x = '会社休日' and r = 'meeting' and u = '管理者')
+      where x = '検査' or (x = '会社休日' and adm)
          or exists (select 1 from accounts where "名前" = x and "種別" = 'staff')
          or (eid is not null and x <> '会社休日' and x = any(ev."参加者"));
     -- だれも選んでいないとき：社内の人なら自分の予定にする。管理用のアカウントは参加者になれないので選んでもらう
@@ -480,8 +531,8 @@ begin
 
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
-    if not (r = 'meeting' and u = '管理者') and exists (select 1 from events where id = eid and "参加者" @> array['会社休日']) then
-      return jsonb_build_object('ok', false, 'error', '会社休日は「管理者」のアカウントだけ消せます');
+    if not adm and exists (select 1 from events where id = eid and "参加者" @> array['会社休日']) then
+      return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ消せます');
     end if;
     delete from events where id = eid;
     get diagnostics n = row_count;
@@ -667,4 +718,13 @@ do $$ begin
     on conflict ("名前") do update set "パスワード" = excluded."パスワード", "種別" = 'admin', "担当名" = '';
   end if;
   if exists (select 1 from accounts where "種別" = 'admin') then delete from cfg where k in ('pw_normal', 'pw_meeting'); end if;
+end $$;
+
+-- ---------- 2026-12-23 移行：管理・金額の印（何度流してもよい。まだだれにも印が無いときだけ動く） ----------
+-- それまでの管理用（種別 admin）は全員金額が見えていた → 金額の印を付ける。管理の印は「管理者」だけ（業務部は会議用として残す。Yoko 12/23）
+do $$ begin
+  if not exists (select 1 from accounts where "管理" or "金額") then
+    update accounts set "金額" = true, "管理" = ("名前" = '管理者') where "種別" = 'admin';
+    if not exists (select 1 from accounts where "管理") then update accounts set "管理" = true where "種別" = 'admin'; end if;
+  end if;
 end $$;
