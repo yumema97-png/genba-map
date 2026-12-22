@@ -587,9 +587,11 @@ function showTab(t) {
 document.querySelectorAll('.tabs span').forEach(x => x.onclick = () => showTab(x.dataset.t));
 
 // ===== 訪問履歴（物件に関係なく新しい順。メモの見返し用） =====
+let imeOn = false; // 検索欄で日本語の変換中（この間は入力欄を作り直さない）
 let hq = '', hby = '', hmemo = false, hlimit = 100;
 function renderHist() {
   if (!DATA) return;
+  if (imeOn && document.activeElement && document.activeElement.id === 'h_q') return; // 検索欄で変換中は描き直さない
   const site = {}; (DATA.sitesX || []).forEach(s => site[s['現場名']] = s);
   const all = (DATA.visits || []).slice().sort((x, y) => String(y['日時']).localeCompare(String(x['日時'])));
   const bys = [...new Set(all.map(v => v['記録者']).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
@@ -611,7 +613,10 @@ function renderHist() {
     `<span class="chip tog${hmemo ? ' on' : ''}" id="h_memo" style="color:inherit;border-color:var(--line)">メモありだけ</span><span class="cnt">${items.length}件</span></div>` +
     (items.slice(0, hlimit).map(row).join('') || '<div style="padding:14px;color:var(--muted)">該当なし</div>') +
     (items.length > hlimit ? `<button class="btn sub hmore" id="h_more">もっと見る（残り${items.length - hlimit}件）</button>` : '');
-  const qi = $('#h_q'); qi.oninput = e => { hq = e.target.value.trim(); hlimit = 100; renderHist(); };
+  const qi = $('#h_q'), runH = () => { hq = qi.value.trim(); hlimit = 100; renderHist(); };
+  qi.oninput = ev => { if (imeOn || (ev && ev.isComposing)) return; runH(); }; // 変換中は作り直さない（予定の検索と同じ）
+  qi.addEventListener('compositionstart', () => { imeOn = true; });
+  qi.addEventListener('compositionend', () => { imeOn = false; runH(); });
   if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
   $('#h_by').onchange = e => { hby = e.target.value; hlimit = 100; renderHist(); };
   $('#h_memo').onclick = () => { hmemo = !hmemo; hlimit = 100; renderHist(); };
@@ -704,6 +709,7 @@ function renderCal() {
   const pend = evs.filter(evPending);
   const tab = document.querySelector('.tabs span[data-t="cal"]'); if (tab) tab.innerHTML = '予定' + (pend.length ? `<i class="bdg">${pend.length}</i>` : '');
   if (!document.body.classList.contains('cal')) return; // 見ていないときは件数だけ
+  if (imeOn && document.activeElement && document.activeElement.id === 'c_q') return; // 検索欄で変換中は描き直さない（ほかの人の更新が来ても）
   const byT = (x, y) => (x.t1 || '').localeCompare(y.t1 || '');
   const dayItems = (d, who) => evs.filter(e => e.d1 <= d && d <= e.d2 && (who ? e.mem.includes(who) : (!calMine || evMine(e) || (calSites && e.mem.includes(INSP))))).sort(byT);
   const wk = d => { const w = dateOf(d).getDay(); return w === 0 || holName(d) ? ' wsun' : w === 6 ? ' wsat' : ''; }; // 土日・祝日の網掛け（祝日は日曜と同じ赤）
@@ -761,7 +767,11 @@ function renderCal() {
   $('#c_mine').onclick = () => { calMine = !calMine; store.set('calmine', calMine ? '1' : '0'); renderCal(); };
   $('#c_sites').onclick = () => { calSites = !calSites; store.set('calsites', calSites ? '1' : '0'); renderCal(); };
   if ($('#c_who')) $('#c_who').onclick = openCalWho;
-  const qi = $('#c_q'); qi.oninput = () => { calQ = qi.value.trim(); calQLimit = 100; renderCal(); };
+  // 日本語入力の変換中は画面を作り直さない（作り直すと入力欄ごと入れ替わり、変換中の文字が「ｙあｓ…」のように壊れる）。確定してから探す
+  const qi = $('#c_q'), runQ = () => { calQ = qi.value.trim(); calQLimit = 100; renderCal(); };
+  qi.oninput = ev => { if (imeOn || (ev && ev.isComposing)) return; runQ(); };
+  qi.addEventListener('compositionstart', () => { imeOn = true; });
+  qi.addEventListener('compositionend', () => { imeOn = false; runQ(); });
   if (keepQ) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
   if ($('#c_qmore')) $('#c_qmore').onclick = () => { calQLimit += 100; renderCal(); };
   pg.querySelectorAll('[data-qev]').forEach(x => x.onclick = () => openEvent(+x.dataset.qev));
