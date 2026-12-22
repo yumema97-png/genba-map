@@ -887,7 +887,7 @@ async function moveEv(id, fromD, toD, fromM, toM) {
 }
 // 物件の検査日（自動の札）から、検査の予定を作る：検査＋自分を入れた状態で開く。保存すると自動の札は予定に置き換わる
 function openInsp(x) {
-  openEvent(null, { site: x.site, date: x.d, t1: x.t || '', title: x.k === '建確' ? '建築確認検査' : '消防検査', members: [INSP, myName()], color: INSP_COL });
+  openEvent(null, { site: x.site, date: x.d, t1: x.t || '', title: x.k === '建確' ? '建築確認検査' : '消防検査', members: [INSP, myName()], color: INSP_COL, auto: x.k === '建確' ? '建確' : '消検' });
 }
 // その日の予定の一覧
 function openDay(d) {
@@ -952,9 +952,10 @@ function openEvent(id, init) {
   const mark = n => e ? (e.ans[n] === 'yes' ? ' ✓' : e.ans[n] === 'no' ? ' ✕' : '') : '';
   const names = [...new Set([INSP, ...calNames(), ...v.mem])].filter(n => n !== HOLI); // 人の並びは「表示する人」で並べた順（端末ごと。並べていなければ自分が先頭） // 先頭は「検査」（検査の予定はここにチェック）
   const siteObj = v.site ? (DATA.sitesX || []).find(x => x['現場名'] === v.site) : null;
-  $('#s_title').innerHTML = `${e ? esc(evTitle(e)) : '予定を入れる'}<small>${e ? esc(evWhen(e)) : ''}</small>`;
+  $('#s_title').innerHTML = `${e ? esc(evTitle(e)) : init.auto ? '検査の予定を入れる' : '予定を入れる'}<small>${e ? esc(evWhen(e)) : init.auto ? esc(`${init.auto}日 ${siteLabel(v.site)}（まだ予定に入っていません）`) : ''}</small>`;
   $('#s_body').innerHTML =
     (e && evMine(e) && !DATA.viewAs ? `<div class="sec ans"><h3>自分の回答${evPending(e) ? '（まだ答えていません）' : ''}</h3><div class="row">${[['yes', '参加'], ['', '未定'], ['no', '不参加']].map(([a, t]) => `<button class="btn sub${(e.ans[mine] || (e['作成者'] === mine ? 'yes' : '')) === a ? ' on' : ''}" data-a="${a}">${t}</button>`).join('')}</div></div>` : '') +
+    (init.auto ? `<div class="sec" style="background:#fff5f4;border-color:#e7b9b6;font-size:13px">薄い赤の札は、<b>物件の表にある${init.auto}日</b>を写したもので、予定としてはまだ登録されていません。<br>行く人にチェックを付けて「保存」すると検査の予定になり、濃い赤で出ます（薄い札は消えます）。<br>日付そのものを変えるときは、物件の${init.auto}日を直してください。</div>` : '') +
     `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
