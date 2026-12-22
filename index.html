@@ -201,7 +201,7 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .wt th.nm{width:68px;position:sticky;left:0;background:var(--panel);z-index:1;vertical-align:middle}
 .wt thead th.nm{background:#ece9df;z-index:2}
 .wt th.td{background:var(--acc);color:#fff}
-.wt td{height:54px;cursor:pointer}
+.wt td{height:54px;cursor:pointer;padding-bottom:26px} /* 下の 26px は予定1件ぶんの空き。ここを押すと新しい予定（Yoko 12/23） */
 .wt td .ec{margin-bottom:2px;white-space:normal}
 .dayev{border-left:4px solid var(--c,#2f6fba);padding:4px 10px;cursor:pointer}
 .dayev small{display:block;color:var(--muted)}
@@ -732,12 +732,25 @@ function renderCal() {
       names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d, n)).join('')}</td>`).join('')}</tr>`).join('') +
       `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（「表示する人」で選んでください）</div>'}`;
   }
+  if (calQ) {
+    const words = calQ.split(/\s+/).filter(Boolean);
+    const mkq = t => { let h = esc(t); words.forEach(w => { const x = esc(w); h = h.split(x).join(`<mark>${x}</mark>`); }); return h; };
+    const hits = evList().filter(e => { const t = [e['件名'], e['現場名'], siteLabel(e['現場名'] || ''), e['場所'], e['メモ'], e.mem.join(' ')].join(' '); return words.every(w => t.includes(w)); })
+      .sort((x, y) => (y['開始'] || '').localeCompare(x['開始'] || ''));
+    ttl = `検索 ${hits.length}件`;
+    body = (hits.slice(0, calQLimit).map(e => `<div class="hv" data-qev="${e.id}" style="cursor:pointer;border-left:4px solid ${esc(evColor(e))}"><div class="d">${evWhen(e)}　${mkq(e.mem.join('、'))}${e.d2 >= today ? ' <span class="tag">これから</span>' : ''}</div>` +
+      `<div class="n">${mkq(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? '　' + mkq(siteLabel(e['現場名'])) : ''}</div>` +
+      (e['場所'] ? `<div class="s">${mkq(e['場所'])}</div>` : '') + (e['メモ'] ? `<div class="m">${mkq(e['メモ'])}</div>` : '') + '</div>').join('') || '<div style="padding:14px;color:var(--muted)">該当する予定はありません（1年あまり前までの予定が対象です）</div>') +
+      (hits.length > calQLimit ? `<button class="btn sub hmore" id="c_qmore">もっと見る（残り${hits.length - calQLimit}件）</button>` : '');
+  }
+  const keepQ = document.activeElement && document.activeElement.id === 'c_q';
   const scKey = calView + ':' + (calView === 'week' ? weekStart(calDay) : ''), oldW = $('#calpage').querySelector('.wwrap'), keepX = oldW && scKey === calScKey ? oldW.scrollLeft : 0;
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
     `<span class="tg${calView === 'month' ? ' on' : ''}" data-v="month">月</span><span class="tg${calView === 'week' ? ' on' : ''}" data-v="week">週（人別）</span>` +
     `<span class="tg${calMine ? ' on' : ''}" id="c_mine" title="自分が参加者の予定だけ">自分だけ</span><span class="tg${calSites ? ' on' : ''}" id="c_sites" title="検査の行と、物件の消検日・建確日を出す（「自分だけ」のときも検査は出ます）">検査</span>` +
     (calView === 'week' && !WORKER ? '<span class="tg" id="c_who">表示する人</span>' : '') +
+    `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + body;
   const pg = $('#calpage');
@@ -748,6 +761,10 @@ function renderCal() {
   $('#c_mine').onclick = () => { calMine = !calMine; store.set('calmine', calMine ? '1' : '0'); renderCal(); };
   $('#c_sites').onclick = () => { calSites = !calSites; store.set('calsites', calSites ? '1' : '0'); renderCal(); };
   if ($('#c_who')) $('#c_who').onclick = openCalWho;
+  const qi = $('#c_q'); qi.oninput = () => { calQ = qi.value.trim(); calQLimit = 100; renderCal(); };
+  if (keepQ) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  if ($('#c_qmore')) $('#c_qmore').onclick = () => { calQLimit += 100; renderCal(); };
+  pg.querySelectorAll('[data-qev]').forEach(x => x.onclick = () => openEvent(+x.dataset.qev));
   $('#c_add').onclick = () => { const ws = weekStart(calDay);
     openEvent(null, { date: calView === 'month' ? (calDay.slice(0, 7) !== today.slice(0, 7) ? calDay.slice(0, 8) + '01' : today) : (today >= ws && today <= addDays(ws, 6) ? today : ws) }); };
   pg.querySelectorAll('.cpend [data-a]').forEach(b => b.onclick = () => answerEv(+b.dataset.id, b.dataset.a));
@@ -817,6 +834,7 @@ function calStep(n) {
   };
   pg.addEventListener('touchend', end); pg.addEventListener('touchcancel', end);
 })();
+let calQ = '', calQLimit = 100; // 予定の検索（件名・物件・場所・メモ・参加者。空白で区切ると全部含むもの）
 let calScKey = ''; // 横スクロールを保つための、前回描いた表示（週の始まり）
 let dragEv = null; // つかんでいる予定（id・つかんだマスの日付・人）
 // 予定を動かす：日付はつかんだマスと落としたマスの差だけずらす（時刻はそのまま）。週表示で別の人の行へ落としたら、その行の人を入れ替える
