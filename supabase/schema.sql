@@ -285,12 +285,33 @@ create or replace function _pw_problem(pw text, except_name text) returns text l
     else '' end $$;
 
 -- 書き込み（GAS版の doPost と同じ action 名・同じ中身）
+-- 検査の予定と物件の検査日の連動（2026-12-22 Yoko）。
+-- つながっている予定＝物件が選んであり、参加者に「検査」があり、件名から種別が分かるもの（空・消防／消検＝消検、建確／建築＝建確。それ以外の検査はつながない）
+create or replace function _insp_kind(p_title text) returns text language sql immutable as
+$$ select case when p_title ~ '建確|建築' then '建確' when p_title = '' or p_title ~ '消防|消検' then '消検' else '' end $$;
+-- 物件の検査日が変わったとき、つながっている予定を同じだけ動かす（行く人はそのまま、回答は未定に戻す）。動かした件数を返す
+create or replace function _follow_insp(p_site text, p_kind text, p_old timestamp, p_new timestamp, p_user text) returns int language plpgsql as $$
+declare dd int := p_new::date - p_old::date; tm boolean := p_new::time <> time '00:00' and p_new::time <> p_old::time; n int;
+begin
+  if dd = 0 and not tm then return 0; end if;
+  update events e set
+    "開始" = case when tm then p_new else e."開始" + dd * interval '1 day' end,
+    "終了" = case when tm then p_new + (case when e."終日" or e."終了" <= e."開始" then interval '1 hour' else e."終了" - e."開始" end) else e."終了" + dd * interval '1 day' end,
+    "終日" = case when tm then false else e."終日" end,
+    "回答" = '{}'::jsonb, "更新者" = p_user, "更新日時" = _now()
+  where e."現場名" = p_site and e."参加者" @> array['検査'] and _insp_kind(e."件名") = p_kind
+    and e."開始"::date <= p_old::date and p_old::date <= e."終了"::date;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
 create or replace function act(p_pw text, p_user text, p_action text, p_body jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   a jsonb := _auth_try(p_pw); r text := a ->> 'role'; b jsonb := coalesce(p_body, '{}'); u text := coalesce(a ->> 'name', ''); -- 記録者はアカウントの名前（p_user は使わない）
   site text := _t(b, 'site'); k text; v text; e text; f jsonb; in_excel boolean; is_manual boolean; n int; nm text; addr text; kind text;
   ev events%rowtype; mem text[]; t1 timestamp; t2 timestamp; eid bigint; moved boolean;
   adm boolean := coalesce((a ->> 'admin')::boolean, false); is_new boolean; f_admin boolean; f_money boolean; npw text;
+  o1 timestamp; o2 timestamp; n1 timestamp; n2 timestamp; old_d date; cur_ts timestamp; tgt timestamp; alld boolean;
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
@@ -329,6 +350,7 @@ begin
     return jsonb_build_object('ok', true);
 
   elsif p_action = 'extra' then
+    select "消検日", "建築確認検査日" into o1, o2 from extra where "現場名" = site; -- 変える前の検査日（予定を追従させるため）
     insert into extra ("現場名", "更新日時", "更新者") values (site, _now(), u)
       on conflict ("現場名") do update set "更新日時" = excluded."更新日時", "更新者" = excluded."更新者";
     if b ? 'fireDate' then update extra set "消検日" = nullif(btrim(_t(b, 'fireDate') || ' ' || _t(b, 'fireTime')), '')::timestamp where "現場名" = site; end if;
@@ -336,7 +358,12 @@ begin
     if b ? 'delivery' then update extra set "搬入" = _t(b, 'delivery') where "現場名" = site; end if;
     if b ? 'progress' then update extra set "工事進捗メモ" = _t(b, 'progress') where "現場名" = site; end if;
     if b ? 'alias' then update extra set "正式名称" = _t(b, 'alias') where "現場名" = site; end if;
-    return jsonb_build_object('ok', true);
+    -- 検査日が変わったら、その物件の検査の予定も同じ日へ動かす（日付を消したとき・初めて入れたときは動かさない）
+    select "消検日", "建築確認検査日" into n1, n2 from extra where "現場名" = site;
+    n := 0;
+    if o1 is not null and n1 is not null and o1 <> n1 then n := n + _follow_insp(site, '消検', o1, n1, u); end if;
+    if o2 is not null and n2 is not null and o2 <> n2 then n := n + _follow_insp(site, '建確', o2, n2, u); end if;
+    return jsonb_build_object('ok', true, 'moved', n);
 
   elsif p_action = 'setFlag' then
     k := _t(b, 'key'); v := _t(b, 'value');
@@ -527,7 +554,23 @@ begin
                  || (case when u = any(mem) and not (u = any(ev."参加者")) then jsonb_build_object(u, 'yes') else '{}'::jsonb end)
       where id = eid;
     end if;
-    return jsonb_build_object('ok', true, 'id', eid, 'at', (select "更新日時" from events where id = eid));
+    -- 検査の予定の日時を変えたら、物件の検査日も合わせる（変える前の日が物件の検査日と同じだったときだけ＝もともとつながっていた予定）。
+    -- 新規は、薄い赤の札から開いたときに画面が送る linkOld（札の日付）を「変える前の日」とする。終日の予定なら物件側の時刻は残す
+    kind := case when site <> '' and mem @> array['検査'] then _insp_kind(nm) else '' end; e := '';
+    alld := coalesce((b ->> 'allday')::boolean, false);
+    old_d := case when ev.id is not null then (case when ev."現場名" = site then ev."開始"::date end) else nullif(left(_t(b, 'linkOld'), 10), '')::date end;
+    if kind <> '' and old_d is not null and (ev.id is null or ev."開始" <> t1 or ev."終日" <> alld) then
+      select case when kind = '消検' then "消検日" else "建築確認検査日" end into cur_ts from extra where "現場名" = site;
+      if cur_ts is not null and cur_ts::date = old_d then
+        tgt := case when alld then t1::date + cur_ts::time else t1 end;
+        if tgt <> cur_ts then
+          if kind = '消検' then update extra set "消検日" = tgt, "更新日時" = _now(), "更新者" = u where "現場名" = site;
+          else update extra set "建築確認検査日" = tgt, "更新日時" = _now(), "更新者" = u where "現場名" = site; end if;
+          e := kind;
+        end if;
+      end if;
+    end if;
+    return jsonb_build_object('ok', true, 'id', eid, 'at', (select "更新日時" from events where id = eid), 'siteDate', e);
 
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
