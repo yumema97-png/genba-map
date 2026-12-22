@@ -101,7 +101,7 @@ table.pv tr.sel th{background:#dfe8f6}
 /* 会議用の印刷：一覧の表だけをA4横で */
 @media print{
   @page{size:A4 landscape;margin:10mm}
-  header,#map,#sheet,#toast,#login,.item,.motobar,.sumline .pnote{display:none!important}
+  header,#map,#sheet,#toast,#login,#bnav,.item,.motobar,.sumline .pnote{display:none!important}
   body{display:block;background:#fff;height:auto}
   #listpage{display:block!important;overflow:visible}
   table.lt{display:table!important;font-size:10px}
@@ -227,7 +227,14 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .ans button.on{background:var(--acc);color:#fff}
 .sev{padding:4px 0;border-bottom:1px solid var(--line);cursor:pointer}
 /* 外注は予定を使わない（サーバーも返さない） */
-body.worker .tabs span[data-t="cal"]{display:none}
+body.worker .tabs span[data-t="cal"],body.worker #bnav [data-t="cal"]{display:none}
+/* スマホ：画面の下にアイコンを並べて切り替える（Yoko 12/22）。幅900px以上（PC）は今までどおり上のタブ */
+#bnav{display:none;flex:none;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));justify-content:space-around;user-select:none;-webkit-user-select:none}
+#bnav span{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 3px;border-radius:12px;font-size:10px;color:var(--muted);cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
+#bnav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#bnav span.on{background:#eceae3;color:var(--acc);font-weight:700}
+#bnav .bdg{position:absolute;top:1px;left:calc(50% + 6px);min-width:16px;height:16px;line-height:16px;border-radius:8px;background:#d64541;color:#fff;font-size:10px;font-style:normal;text-align:center;padding:0 4px;font-weight:700}
+@media (max-width:899px){ #bnav{display:flex} header .tabs{display:none} }
 /* PC：予定をつかんで別の日・別の人へ */
 .ec[draggable=true]{cursor:grab}
 .mc.dragover,.wt td.dragover{background:#e6eefb;outline:2px dashed var(--blu);outline-offset:-2px}
@@ -318,6 +325,12 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 <div id="listpage"></div>
 <div id="histpage"></div>
 <div id="calpage"></div>
+<nav id="bnav">
+  <span data-t="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>予定<i class="bdg" style="display:none"></i></span>
+  <span data-t="map" class="on"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>地図</span>
+  <span data-t="list"><svg viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r=".6"/><circle cx="4.6" cy="12" r=".6"/><circle cx="4.6" cy="17.5" r=".6"/></svg>一覧</span>
+  <span data-t="hist"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>履歴</span>
+</nav>
 
 <div id="sheet">
   <div class="hd"><div class="t" id="s_title"></div><button class="close" id="s_close">×</button></div>
@@ -496,6 +509,7 @@ function build() {
   $('#impinfo').title = DATA.excelAt ? `取り込んだExcelの更新日時：${fmtShort(DATA.excelAt)}（毎晩サーバーから複製、翌朝取り込み）` : '';
   document.querySelectorAll('.chip[data-c]').forEach(ch => ch.querySelector('b').textContent = DATA.sitesX.filter(s => s.cat === ch.dataset.c).length);
   render(); renderHist(); renderCal();
+  if (!startDone) { startDone = true; const t = startTab(); if (t !== 'map') showTab(t); }
   if (curSite && !isEditing()) openSite(curSite);
 }
 const splitW = v => String(v || '').split(/[、,，・\s]+/).filter(Boolean);
@@ -598,10 +612,14 @@ function showTab(t) {
   if (t === 'cal') renderCal();
   setHH();
   if (t === 'list') setMB();
-  document.querySelectorAll('.tabs span').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+  document.querySelectorAll('.tabs span,#bnav span').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   if (t === 'map') setTimeout(() => map.invalidateSize(), 50);
 }
-document.querySelectorAll('.tabs span').forEach(x => x.onclick = () => showTab(x.dataset.t));
+document.querySelectorAll('.tabs span,#bnav span').forEach(x => x.onclick = () => { if ($('#sheet').classList.contains('open') && !sheetDirty) $('#s_close').click(); showTab(x.dataset.t); });
+// 最初に開く画面（設定で選ぶ。アカウントごと。Yoko 12/22）。選んでいなければ地図。外注は予定を開けないので地図
+const START_TABS = [['cal', '予定'], ['map', '地図'], ['list', '一覧'], ['hist', '履歴']];
+const startTab = () => { let t = (DATA && DATA.prefs && DATA.prefs.start) || store.get('start') || 'map'; if (!START_TABS.some(x => x[0] === t) || (t === 'cal' && WORKER)) t = 'map'; return t; };
+let startDone = false; // 開いたとき・ログインしたときに1回だけ、その画面へ切り替える
 
 // ===== 訪問履歴（物件に関係なく新しい順。メモの見返し用） =====
 let imeOn = false; // 検索欄で日本語の変換中（この間は入力欄を作り直さない）
@@ -731,6 +749,7 @@ function renderCal() {
   const evs = evList().filter(e => !e.mem.includes(HOLI)), today = ymdOf(new Date()), sds = siteDates(), mine = myName();
   const pend = evs.filter(evPending);
   const tab = document.querySelector('.tabs span[data-t="cal"]'); if (tab) tab.innerHTML = '予定' + (pend.length ? `<i class="bdg">${pend.length}</i>` : '');
+  const nb = document.querySelector('#bnav [data-t="cal"] .bdg'); if (nb) { nb.textContent = pend.length || ''; nb.style.display = pend.length ? '' : 'none'; }
   if (!document.body.classList.contains('cal')) return; // 見ていないときは件数だけ
   if (imeOn && document.activeElement && document.activeElement.id === 'c_q') return; // 検索欄で変換中は描き直さない（ほかの人の更新が来ても）
   const byT = (x, y) => (x.t1 || '').localeCompare(y.t1 || '');
@@ -1509,7 +1528,8 @@ function openSettings() {
   flushFlags(); cancelPick(); curSite = null;
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
   $('#s_title').innerHTML = '設定';
-  $('#s_body').innerHTML = (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
+  $('#s_body').innerHTML = `<div class="sec"><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => !(WORKER && x[0] === 'cal')).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
+    (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
     (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更、パスワードの再発行（管理の印があるアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
@@ -1518,6 +1538,14 @@ function openSettings() {
       <div class="row" style="justify-content:flex-end"><button class="btn sub" id="pw_go">パスワードを変える</button></div></div>` +
     `<div class="sec"><h3>ログイン</h3>${line('👤 <b>' + esc(store.get('user') || '') + '</b> でログイン中' + (DATA && DATA.viewAs ? `（いまは「${esc(DATA.viewAs)}」の見え方を表示中）` : ''), 'st_out', 'ログアウト')}</div>`;
   $('#sheet').classList.add('open');
+  // 最初に開く画面：選んだらすぐ覚える（端末にも控える。外注はサーバーに設定を持てないので端末だけ）
+  $('#st_start').onchange = () => {
+    const v = $('#st_start').value; store.set('start', v); sheetDirty = false;
+    const nm = START_TABS.find(x => x[0] === v)[1];
+    if (WORKER || DATA.viewAs) { toast(`次から「${nm}」で開きます`); return; }
+    const prefs = { ...((DATA && DATA.prefs) || {}), start: v }; DATA.prefs = prefs;
+    post({ action: 'savePrefs', prefs }).then(() => { saveCache(); toast(`次から「${nm}」で開きます`); }).catch(err => toast('サーバーに保存できませんでした（この端末には覚えました）：' + err.message));
+  };
   if ($('#st_who')) $('#st_who').onclick = openCalWho;
   if ($('#st_holi')) $('#st_holi').onclick = () => openHoli();
   if ($('#st_acc')) $('#st_acc').onclick = () => openAdmin(); // 引数なしで（引数は「いま作ったパスワード」を見せるときだけ）
@@ -1649,6 +1677,7 @@ window.addEventListener('resize', setHH); setHH();
 // ログイン：パスワードだけ（2026-11-16〜。パスワードで人が決まり、記録者はその人の名前）
 function showLogin() {
   pending = null; // 前に確かめた結果（古いデータ）を使い回さない
+  startDone = false; showTab('map'); // 次に入った人の「最初に開く画面」で開き直す
   $('#login').style.display = 'flex';
   $('#l_pw').value = '';
   setTimeout(() => $('#l_pw').focus(), 50);
