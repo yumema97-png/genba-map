@@ -518,8 +518,8 @@ begin
       select * into ev from events where id = eid;
       if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
       if not adm and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ変えられます'); end if;
-      -- 変えられるのは、作った人・参加者・管理の印があるアカウントだけ（Yoko 2026-12-22）。「検査」の予定は社内のだれでも（あとから一緒に行く人が自分を足すため）
-      if not (adm or ev."作成者" = u or u = any(ev."参加者") or ev."参加者" @> array['検査']) then
+      -- 変えられるのは、作った人・参加者だけ（Yoko 2026-12-22）。共用の管理用アカウント（種別 admin＋管理の印）は別＝参加者になれないので片付け用。社内の人の管理の印では通さない。「検査」の予定は社内のだれでも（あとから一緒に行く人が自分を足すため）
+      if not ((adm and a ->> 'kind' = 'admin') or ev."作成者" = u or u = any(ev."参加者") or ev."参加者" @> array['検査']) then
         return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが変えられます');
       end if;
       -- 開いたあとにほかの人が変えていたら止める（後から保存した人が、先の人の変更を黙って消さないように）。base＝画面が開いたときの更新日時
@@ -581,8 +581,8 @@ begin
     if not adm and exists (select 1 from events where id = eid and "参加者" @> array['会社休日']) then
       return jsonb_build_object('ok', false, 'error', '会社休日は管理の印があるアカウントだけ消せます');
     end if;
-    -- 消せるのも、作った人・参加者・管理の印があるアカウントだけ（「検査」の予定は社内のだれでも）。saveEvent と同じ決まり
-    if exists (select 1 from events where id = eid and not (adm or "作成者" = u or u = any("参加者") or "参加者" @> array['検査'])) then
+    -- 消せるのも、作った人・参加者（と共用の管理用アカウント）だけ（「検査」の予定は社内のだれでも）。saveEvent と同じ決まり
+    if exists (select 1 from events where id = eid and not ((adm and a ->> 'kind' = 'admin') or "作成者" = u or u = any("参加者") or "参加者" @> array['検査'])) then
       return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが消せます');
     end if;
     delete from events where id = eid;
