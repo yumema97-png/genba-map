@@ -118,7 +118,7 @@ table.pv tr.sel th{background:#dfe8f6}
 input[type=date],select.f,textarea,input.f{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff;width:100%}
 textarea{min-height:60px;resize:vertical}
 input[type=time]{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
-.row.dt{flex-wrap:nowrap}.row.dt label{width:96px;flex:none}.row.dt input[type=date]{flex:1;min-width:0;width:auto}.row.dt input[type=time]{width:92px;flex:none}
+.row.dt{flex-wrap:nowrap}.row.dt label{width:96px;flex:none}.row.dt input[type=date]{flex:1;min-width:0;width:auto}.row.dt input[type=time]{width:92px;flex:none}.row.dt select.tsel{width:92px;flex:none;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
 button.clr{border:0;background:#eee;border-radius:50%;width:26px;height:26px;flex:none;color:var(--muted)}
 button.del{float:right;border:1px solid var(--line);background:#fff;color:var(--red);border-radius:6px;font-size:12px;padding:4px 10px;margin-left:8px}
 #who{cursor:pointer}#who:empty{display:none}
@@ -960,6 +960,9 @@ function openHoli() {
     } catch (err) { toast(err.message); $('#ho_add').disabled = false; }
   };
 }
+// 予定の時刻は30分刻みの一覧から選ぶ（Yoko 12/22：PCの時刻入力は時と分の輪が回しにくく、選んでも閉じない。00分と30分で足りる）。
+// 取り込んだ予定などで 13:15 のような半端な時刻が入っているときは、その時刻も一覧に足して消えないようにする
+const timeOpts = cur => { const a = []; for (let h = 0; h < 24; h++) a.push(`${p2(h)}:00`, `${p2(h)}:30`); if (cur && !a.includes(cur)) { a.push(cur); a.sort(); } return a.map(t => `<option${t === cur ? ' selected' : ''}>${t}</option>`).join(''); };
 // 予定の登録・変更。id なしは新規（init：date / members / site）
 function openEvent(id, init) {
   flushFlags(); cancelPick(); curSite = null; init = init || {};
@@ -981,8 +984,8 @@ function openEvent(id, init) {
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
     <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div></div>
-    <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><input type="time" id="ev_t1" value="${v.t1 || '08:00'}"></div>
-    <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><input type="time" id="ev_t2" value="${v.t2 || '17:00'}"></div>
+    <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><select class="tsel" id="ev_t1">${timeOpts(v.t1 || '08:00')}</select></div>
+    <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><select class="tsel" id="ev_t2">${timeOpts(v.t2 || '17:00')}</select></div>
     <div id="ev_norm2"><div class="gps" style="margin-bottom:3px;display:flex;gap:12px;align-items:center">参加者${e ? '（✓参加 ✕不参加）' : ''}${WORKER ? '' : '<label style="color:var(--fg);font-size:13px"><input type="checkbox" id="ev_everyone"> 全員</label>'}</div>
     ${WORKER ? `<div style="margin-bottom:8px">${v.mem.map(n => esc(n) + mark(n)).join('、')}</div>` : `<div class="mems">${names.map(n => `<label><input type="checkbox" value="${esc(n)}"${v.mem.includes(n) ? ' checked' : ''}>${esc(n)}${mark(n)}</label>`).join('')}</div>`}
     </div><label class="fl2">場所<input class="f" id="ev_place" maxlength="200" value="${esc(v.place)}"></label>
@@ -1000,7 +1003,7 @@ function openEvent(id, init) {
   $('#ev_d1').onchange = () => { const n = $('#ev_d1').value; if (!n) return;
     if (prevD1 && $('#ev_d2').value) $('#ev_d2').value = addDays($('#ev_d2').value, Math.round((dateOf(n) - dateOf(prevD1)) / 86400000));
     if (!$('#ev_d2').value || $('#ev_d2').value < n) $('#ev_d2').value = n; prevD1 = n; };
-  $('#ev_t1').onchange = () => { const a = $('#ev_t1').value, z = $('#ev_t2').value; if (a && $('#ev_d2').value === $('#ev_d1').value && (!z || z <= a)) $('#ev_t2').value = `${p2(Math.min(23, +a.slice(0, 2) + 1))}:${+a.slice(0, 2) >= 23 ? '59' : a.slice(3, 5)}`; };
+  $('#ev_t1').onchange = () => { const a = $('#ev_t1').value, z = $('#ev_t2').value; if (a && $('#ev_d2').value === $('#ev_d1').value && (!z || z <= a)) { const nv = `${p2(Math.min(23, +a.slice(0, 2) + 1))}:${+a.slice(0, 2) >= 23 ? '59' : a.slice(3, 5)}`; $('#ev_t2').innerHTML = timeOpts(nv); } };
   B.querySelectorAll('.cols span').forEach(x => x.onclick = () => { if (!can) return; B.querySelectorAll('.cols span').forEach(y => y.classList.toggle('on', y === x)); });
   // 「検査」にチェックがあるときは色を選ばせない（いつも赤）
   const inspBox = [...B.querySelectorAll('.mems input')].find(x => x.value === INSP);
@@ -1019,7 +1022,7 @@ function openEvent(id, init) {
     e.ans = { ...e.ans }; if (b.dataset.a) e.ans[mine] = b.dataset.a; else delete e.ans[mine];
     B.querySelectorAll('.ans [data-a]').forEach(x => x.classList.toggle('on', x === b)); const h = B.querySelector('.ans h3'); if (h) h.textContent = '自分の回答';
   });
-  if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea').forEach(el => (el.disabled = true)); return; }
+  if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea,.sec:not(.ans) select').forEach(el => (el.disabled = true)); return; }
   const doSave = async (skipAsk) => {
     const holi = !!($('#ev_holi') && $('#ev_holi').checked);
     const all = holi || $('#ev_all').checked, d1 = $('#ev_d1').value, d2 = $('#ev_d2').value || d1, site = $('#ev_site').value.trim();
