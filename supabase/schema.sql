@@ -427,7 +427,8 @@ begin
     if site <> '' and not exists (select 1 from all_sites_j() s where s.n = site) then return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site); end if;
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
-      where x = '検査' or exists (select 1 from accounts where "名前" = x); -- 「検査」は人ではなく、検査の予定をまとめる行（2026-12-22〜）
+      where x = '検査' or (x = '会社休日' and r = 'meeting') or exists (select 1 from accounts where "名前" = x);
+      -- 「検査」は人ではなく、検査の予定をまとめる行（2026-12-22〜）。「会社休日」はその日を休みとして塗る印で、管理用だけが付けられる（2026-12-23〜）
     if cardinality(mem) = 0 then mem := array[u]; end if; -- 外注は予定を使えない（上で断っている）
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
@@ -437,6 +438,7 @@ begin
     else
       select * into ev from events where id = eid;
       if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
+      if r <> 'meeting' and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は管理用のアカウントだけ変えられます'); end if;
       moved := ev."開始" <> t1 or ev."終了" <> t2;
       -- 日時が変わったら、ほかの人の回答は取り消す（もう一度答えてもらう）。参加者から外れた人の回答も消す
       update events set "件名" = nm, "開始" = t1, "終了" = t2, "終日" = coalesce((b ->> 'allday')::boolean, false), "参加者" = mem,
@@ -448,6 +450,9 @@ begin
 
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
+    if r <> 'meeting' and exists (select 1 from events where id = eid and "参加者" @> array['会社休日']) then
+      return jsonb_build_object('ok', false, 'error', '会社休日は管理用のアカウントだけ消せます');
+    end if;
     delete from events where id = eid;
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
