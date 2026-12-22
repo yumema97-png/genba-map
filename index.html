@@ -672,11 +672,15 @@ const calMine = false, calSites = true; // 「自分だけ」「検査」の切�
 // 週（人別）に並べる順番。「表示する人」で並べ替えた順（端末ごと）。並べ替えていなければ自分が一番上
 function calNames() {
   const all = (DATA.members || []).map(m => m.name), mine = myName();
-  let ord = []; try { ord = JSON.parse(store.get('calorder') || '[]'); } catch (e) {}
+  let ord = calPref('order'); if (!Array.isArray(ord)) { ord = []; try { ord = JSON.parse(store.get('calorder') || '[]'); } catch (e) {} }
   if (!ord.length) return all.includes(mine) ? [mine, ...all.filter(n => n !== mine)] : all;
   return [...ord.filter(n => all.includes(n)), ...all.filter(n => !ord.includes(n))]; // 後から増えた人は下に
 }
-const calHidden = () => { try { return JSON.parse(store.get('calhide') || '[]'); } catch (e) { return []; } };
+const calHidden = () => { const h = calPref('hide'); if (Array.isArray(h)) return h; try { return JSON.parse(store.get('calhide') || '[]'); } catch (e) { return []; } };
+// 予定の表示の設定（並び順・出さない人・週の始まり）はアカウントごとにサーバーへ保存する（DATA.prefs.cal。Yoko 12/23：同じアカウントならスマホでもPCでも同じ並び）。
+// まだサーバーに無い人は、これまで端末に覚えていたものを使う（次に「表示する人」で決定を押すとサーバーに移る）
+const calPref = k => { const c = DATA && DATA.prefs && DATA.prefs.cal; return c && c[k] !== undefined ? c[k] : null; };
+const calW0 = () => { const w = calPref('w0'); return w === 0 || w === 1 ? w : (store.get('calw0') === '0' ? 0 : 1); }; // 週の始まり（1＝月曜）
 function evList() {
   return ((DATA && DATA.events) || []).map(e => ({ ...e, d1: dPart(e['開始']), d2: dPart(e['終了']),
     t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {} }));
@@ -722,7 +726,7 @@ function renderCal() {
   const dayItems = (d, who) => evs.filter(e => e.d1 <= d && d <= e.d2 && (who ? e.mem.includes(who) : (!calMine || evMine(e) || (calSites && e.mem.includes(INSP))))).sort(byT);
   const wk = d => { const w = dateOf(d).getDay(); return w === 0 || holName(d) ? ' wsun' : w === 6 ? ' wsat' : ''; }; // 土日・祝日の網掛け（祝日は日曜と同じ赤）
   const dcls = d => { const w = dateOf(d).getDay(); return w === 0 || holName(d) ? ' sun' : w === 6 ? ' sat' : ''; };
-  const w0 = store.get('calw0') === '0' ? 0 : 1; // 週の始まり（1＝月曜）
+  const w0 = calW0(); // 週の始まり（1＝月曜）
   const weekStart = d => addDays(d, -((dateOf(d).getDay() - w0 + 7) % 7));
   let body = '', ttl = '';
   if (calView === 'month') {
@@ -990,10 +994,10 @@ async function answerEv(id, ans) {
 function openCalWho() {
   flushFlags(); cancelPick(); curSite = null;
   const hid = calHidden();
-  $('#s_title').innerHTML = '表示する人<small>週（人別）に並べる人と順番。この端末で覚えます</small>';
+  $('#s_title').innerHTML = '表示する人<small>人別の表に並べる人と順番。アカウントごとに覚えます（スマホでもPCでも同じ並び）</small>';
   $('#s_body').innerHTML = `<div class="sec"><div id="cw_list">${calNames().map(n => `<div class="wrow" data-n="${esc(n)}"><span class="grip" title="つかんで上下に動かす">≡</span><label><input type="checkbox"${hid.includes(n) ? '' : ' checked'}> ${esc(n)}</label><button class="btn sub sm" data-mv="-1">↑</button><button class="btn sub sm" data-mv="1">↓</button></div>`).join('')}</div>
     <div class="gps" style="margin:6px 0">左の ≡ をつかんで上下に動かすと並べ替えられます（↑↓でも1つずつ動かせます）。チェックを外した人は出ません（検査の行はいつも一番上）</div>
-    <div class="row" style="justify-content:space-between"><label style="font-size:13px"><input type="checkbox" id="cw_sun"${store.get('calw0') === '0' ? ' checked' : ''}> 週を日曜から始める</label><button class="btn" id="cw_ok">決定</button></div></div>`;
+    <div class="row" style="justify-content:space-between"><label style="font-size:13px"><input type="checkbox" id="cw_sun"${calW0() === 0 ? ' checked' : ''}> 週を日曜から始める</label><button class="btn" id="cw_ok">決定</button></div></div>`;
   $('#sheet').classList.add('open');
   $('#cw_list').onclick = ev => {
     const b = ev.target.closest('[data-mv]'); if (!b) return;
@@ -1019,9 +1023,13 @@ function openCalWho() {
   });
   $('#cw_ok').onclick = () => {
     const rows = [...$('#cw_list').querySelectorAll('.wrow')];
-    store.set('calorder', JSON.stringify(rows.map(r => r.dataset.n)));
-    store.set('calhide', JSON.stringify(rows.filter(r => !r.querySelector('input').checked).map(r => r.dataset.n)));
-    store.set('calw0', $('#cw_sun').checked ? '0' : '1'); $('#sheet').classList.remove('open'); renderCal();
+    const cal = { order: rows.map(r => r.dataset.n), hide: rows.filter(r => !r.querySelector('input').checked).map(r => r.dataset.n), w0: $('#cw_sun').checked ? 0 : 1 };
+    store.set('calorder', JSON.stringify(cal.order)); store.set('calhide', JSON.stringify(cal.hide)); store.set('calw0', String(cal.w0)); // 端末にも控える（圏外・古い設定のとき用）
+    const prefs = { ...((DATA && DATA.prefs) || {}), cal };
+    $('#sheet').classList.remove('open');
+    if (DATA.viewAs) { renderCal(); return; } // 見え方の表示中は保存しない
+    DATA.prefs = prefs; renderCal();
+    post({ action: 'savePrefs', prefs }).then(() => saveCache()).catch(err => toast('並び順をサーバーに保存できませんでした（この端末には覚えました）：' + err.message));
   };
 }
 // 物件の詳細に出す「この物件の予定」
