@@ -369,14 +369,22 @@ const fireLayer = L.layerGroup(FIRE.map(f => L.marker([f.lat, f.lng], {
 let fireOn = store.get('fire') !== '0';
 if (fireOn) fireLayer.addTo(map);
 let meMarker = null;
+// 現在地を取りはじめる。まだ許可していない端末では、ここでブラウザが「位置情報を使ってよいか」を聞く。
+// 開いたとたんに毎回聞かれるのを避けるため（Yoko 12/23）、開いたときは autoLocate（もう許可済みのときだけ）、
+// まだのときは現在地が要る操作（◎ボタン・物件を開く＝訪問記録の距離）をしたときにだけ聞く。許可を覚えるかどうかはブラウザ側の設定で、アプリからは変えられない
+let locWatching = false;
+function autoLocate() {
+  try { if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then(st => { if (st.state === 'granted') locate(); }).catch(() => {}); } catch (e) {}
+}
 function locate() {
-  if (!navigator.geolocation) return;
+  if (!navigator.geolocation || locWatching) return;
+  locWatching = true;
   navigator.geolocation.watchPosition(p => {
     myPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
     if (!meMarker) meMarker = L.circleMarker([myPos.lat, myPos.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map);
     else meMarker.setLatLng([myPos.lat, myPos.lng]);
     const g = $('#gps'); if (g) g.textContent = gpsText();
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+  }, err => { if (err && err.code === 1) locWatching = false; /* 断られた。次に現在地が要る操作をしたとき、もう一度聞けるようにしておく */ }, { enableHighAccuracy: true, maximumAge: 10000 });
 }
 // 現在地に戻るボタン（ズームの上）。位置がまだ取れていなければ取りに行く
 const LocBtn = L.Control.extend({ options: { position: 'bottomleft' }, onAdd() {
@@ -388,6 +396,7 @@ const LocBtn = L.Control.extend({ options: { position: 'bottomleft' }, onAdd() {
     const go = p => map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14)); // 16だと寄りすぎ（2026-11-17 ユーザー）
     if (myPos) return go(myPos);
     if (!navigator.geolocation) return alert('この端末では現在地が使えません');
+    locate(); // 青い丸も出しはじめる
     navigator.geolocation.getCurrentPosition(p => go({ lat: p.coords.latitude, lng: p.coords.longitude }),
       () => alert('現在地が取れません（位置情報の許可を確認してください）'), { enableHighAccuracy: true, timeout: 10000 });
   };
@@ -1055,6 +1064,7 @@ function gpsText() {
 }
 function openSite(name) {
   const s = DATA.sitesX.find(x => x['現場名'] === name); if (!s) return;
+  locate(); // 訪問記録の距離に現在地を使う（まだ許可していなければ、ここで聞かれる）
   if (curSite !== name) flushFlags();
   cancelPick();
   curSite = name;
@@ -1515,7 +1525,7 @@ window.addEventListener('resize', setHH); setHH();
     $('#login').style.display = 'none'; $('#who').textContent = '👤 ' + user; setHH();
     const r = await load(false);
     // パスワードが違うときだけログイン画面。圏外などで通信できないときは前回のデータのまま使う
-    if (r === 'auth') showLogin(); else locate();
+    if (r === 'auth') showLogin(); else autoLocate();
   } else showLogin();
 })();
 // ログイン：パスワードだけ（2026-11-16〜。パスワードで人が決まり、記録者はその人の名前）
@@ -1540,7 +1550,7 @@ $('#loginf').onsubmit = async e => {
   try {
     const j = await checkPw(); if (!j) return;
     VIEW_AS = ''; store.set('pw', $('#l_pw').value); store.set('user', j.me); DATA = j; pending = null; saveCache();
-    $('#login').style.display = 'none'; $('#who').textContent = '👤 ' + j.me; build(); setHH(); locate();
+    $('#login').style.display = 'none'; $('#who').textContent = '👤 ' + j.me; build(); setHH(); autoLocate();
   } catch (err) { $('#l_msg').textContent = '通信エラー'; }
 };
 $('#who').onclick = () => showLogin();
