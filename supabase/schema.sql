@@ -198,9 +198,9 @@ begin
     -- 予定：社内・管理用だけ。外注には返さない（2026-12-22 Yoko：外注は予定を使わない・見せない）。古いもの（終わって400日超）は返さない
     'events', case when r <> 'worker' then (select coalesce(jsonb_agg(to_jsonb(e) order by e."開始", e.id), '[]') from events e
                where e."終了" > _now() - interval '400 days') else '[]'::jsonb end,
-    -- 予定の参加者に選べる人（社内・管理用だけ。外注は予定に入れない・外注には返さない）
+    -- 予定の参加者に選べる人（社内だけ。管理用の「業務部」「管理者」と外注は参加者にしない＝Yoko 2026-12-23。外注には返さない）
     'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
-                 order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" <> 'worker')
+                 order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" = 'staff')
                else '[]'::jsonb end,
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
@@ -446,14 +446,18 @@ begin
     if site <> '' and not (eid is not null and site = ev."現場名") and not exists (select 1 from all_sites_j() s where s.n = site) then
       return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site);
     end if;
-    -- 参加者：社内・管理用のアカウントだけ（外注は入れない＝Yoko 2026-12-23）。もとから入っていた名前は、アカウントが消えていても残す。
+    -- 参加者：社内のアカウントだけ（管理用の業務部・管理者と外注は入れない＝Yoko 2026-12-23）。もとから入っていた名前は、アカウントが消えていても残す。
     -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、アカウント「管理者」だけが付けられる（名前で見ているので、アカウント名を変えるときはここも直す）
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
       where x = '検査' or (x = '会社休日' and r = 'meeting' and u = '管理者')
-         or exists (select 1 from accounts where "名前" = x and "種別" <> 'worker')
+         or exists (select 1 from accounts where "名前" = x and "種別" = 'staff')
          or (eid is not null and x <> '会社休日' and x = any(ev."参加者"));
-    if cardinality(mem) = 0 then mem := array[u]; end if;
+    -- だれも選んでいないとき：社内の人なら自分の予定にする。管理用のアカウントは参加者になれないので選んでもらう
+    if cardinality(mem) = 0 then
+      if exists (select 1 from accounts where "名前" = u and "種別" = 'staff') then mem := array[u];
+      else return jsonb_build_object('ok', false, 'error', '参加者を1人以上選んでください'); end if;
+    end if;
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
       insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時")
