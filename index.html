@@ -901,7 +901,7 @@ function openEvent(id, init) {
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
     : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: (init.members || [mine]).filter(n => n === INSP || (DATA.members || []).some(m => m.name === n)), place: '', memo: '', color: init.color || ECOL[0] };
   const mark = n => e ? (e.ans[n] === 'yes' ? ' ✓' : e.ans[n] === 'no' ? ' ✕' : '') : '';
-  const names = [...new Set([INSP, ...(DATA.members || []).map(m => m.name), ...v.mem])].filter(n => n !== HOLI); // 先頭は「検査」（検査の予定はここにチェック）
+  const names = [...new Set([INSP, ...calNames(), ...v.mem])].filter(n => n !== HOLI); // 人の並びは「表示する人」で並べた順（端末ごと。並べていなければ自分が先頭） // 先頭は「検査」（検査の予定はここにチェック）
   const siteObj = v.site ? (DATA.sitesX || []).find(x => x['現場名'] === v.site) : null;
   $('#s_title').innerHTML = `${e ? esc(evTitle(e)) : '予定を入れる'}<small>${e ? esc(evWhen(e)) : ''}</small>`;
   $('#s_body').innerHTML =
