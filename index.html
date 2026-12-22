@@ -806,7 +806,7 @@ function renderCal() {
   // 月（人別）を開いたとき・月を送ったとき：今月なら今日の列が左に来るように寄せる
   if (calView === 'mpeople' && scNew && !calQ) { const th = pg.querySelector(`.wt th[data-hd="${today}"]`), w = pg.querySelector('.wwrap'); if (th && w) w.scrollLeft = Math.max(0, th.offsetLeft - 68 - 92); }
   $('#c_prev').onclick = () => calStep(-1); $('#c_next').onclick = () => calStep(1);
-  $('#c_today').onclick = () => { calDay = today; renderCal(); };
+  $('#c_today').onclick = () => { calDay = today; calScKey = ''; renderCal(); }; // 同じ月の中で横に動かしたあとでも、今日の列へ戻す（calScKey を空にすると寄せ直す。Yoko 12/22）
   pg.querySelectorAll('.tg[data-v]').forEach(x => x.onclick = () => { calView = x.dataset.v; store.set('calview', calView); renderCal(); });
   if ($('#c_who')) $('#c_who').onclick = openCalWho;
   // 日本語入力の変換中は画面を作り直さない（作り直すと入力欄ごと入れ替わり、変換中の文字が「ｙあｓ…」のように壊れる）。確定してから探す
