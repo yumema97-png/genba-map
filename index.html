@@ -792,12 +792,14 @@ function renderCal() {
   pg.querySelectorAll('.mc').forEach(c => c.onclick = ev => {
     const ch = ev.target.closest('.ec');
     if (ch && innerWidth >= 700) { if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openInsp(ch.dataset); return; }
+    if (justClosed()) return; // パネルを閉じるための一押しだった
     openDay(c.dataset.d);
   });
-  pg.querySelectorAll('.wt th[data-hd]').forEach(h => h.onclick = () => openDay(h.dataset.hd)); // 日付の見出しを押すとその日の一覧
+  pg.querySelectorAll('.wt th[data-hd]').forEach(h => h.onclick = () => { if (!justClosed()) openDay(h.dataset.hd); }); // 日付の見出しを押すとその日の一覧
   pg.querySelectorAll('.wt td').forEach(c => c.onclick = ev => {
     const ch = ev.target.closest('.ec');
     if (ch) { if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openInsp(ch.dataset); return; }
+    if (justClosed()) return; // パネルを閉じるための一押しだった（空きマスで新しい予定を開かない）
     if (c.dataset.m === INSP) { openEvent(null, { date: c.dataset.d, members: [INSP, mine], color: INSP_COL }); return; } // 検査の行：検査＋自分で始める
     openEvent(null, { date: c.dataset.d, members: c.dataset.m ? [c.dataset.m] : null });
   });
@@ -1475,6 +1477,24 @@ $('#firechip').onclick = e => { fireOn = !fireOn; e.target.classList.toggle('on'
 $('#q').oninput = e => { q = e.target.value.trim(); render(); };
 $('#reload').onclick = () => load(true).then(r => r === 'ok' && toast('更新しました'));
 $('#s_close').onclick = () => { flushFlags(); cancelPick(); $('#sheet').classList.remove('open'); curSite = null; };
+// パネル（物件の詳細・予定など）の外を押したら閉じる（Yoko 12/23。PC だと画面の右側が隠れるので、×まで行かなくても閉じられるように）。
+// ただし、パネルの中で何か入力したあとは閉じない（書きかけを誤って消さないため。そのときは × で閉じる）。
+// 閉じたのと同じ一押しで新しい予定の登録画面が開かないように、カレンダーの空きマスは閉じた直後だけ反応させない（sheetClosedAt）
+let sheetDirty = false, sheetClosedAt = 0;
+$('#s_body').addEventListener('input', () => { sheetDirty = true; });
+$('#s_body').addEventListener('change', () => { sheetDirty = true; });
+new MutationObserver(() => { sheetDirty = false; }).observe($('#s_body'), { childList: true }); // 中身が入れ替わったら「入力なし」に戻す
+document.addEventListener('pointerdown', ev => {
+  const sh = $('#sheet'); if (!sh.classList.contains('open') || sh.contains(ev.target)) return;
+  if (ev.target.closest('#toast,#pickbar,#login') || pickHandler) return; // 地図をタップして位置を決めている最中は閉じない
+  if (sheetDirty) { toast('入力の途中です。閉じるときは × を押してください'); sheetBlockAt = Date.now(); return; } // この一押しは何もさせない（外の予定やマスが開いて、書きかけが消えないように）
+  $('#s_close').click(); sheetClosedAt = Date.now();
+}, true);
+let sheetBlockAt = 0;
+document.addEventListener('click', ev => {
+  if (Date.now() - sheetBlockAt < 800 && !$('#sheet').contains(ev.target)) { ev.stopPropagation(); ev.preventDefault(); }
+}, true);
+const justClosed = () => Date.now() - sheetClosedAt < 600;
 // PCの詳細パネルはヘッダーの下から出す（ヘッダーの検索・＋物件・更新・👤 を隠さない）
 const setHH = () => document.documentElement.style.setProperty('--hh', $('header').offsetHeight + 'px');
 window.addEventListener('resize', setHH); setHH();
