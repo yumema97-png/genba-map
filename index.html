@@ -999,17 +999,21 @@ function openCalWho() {
     if (b.dataset.mv === '-1') { if (r.previousElementSibling) r.parentNode.insertBefore(r, r.previousElementSibling); }
     else if (r.nextElementSibling) r.parentNode.insertBefore(r.nextElementSibling, r);
   };
-  // ≡ をつかんで上下に動かす（マウスでも指でも）。指の下にある行の上半分なら前、下半分なら後ろへ入れる
+  // ≡ をつかんで上下に動かす（マウスでも指でも）。指の下にある行の上半分なら前、下半分なら後ろへ入れる。
+  // 動きは document で受ける：行を入れ替えると ≡ 自身がいったん画面から外れるので、≡ に付けた受け口（ポインターのキャプチャ）だと最初の入れ替えで切れてしまう
   const list = $('#cw_list');
   list.querySelectorAll('.grip').forEach(g => g.onpointerdown = ev => {
-    ev.preventDefault(); const row = g.closest('.wrow'); row.classList.add('drag'); try { g.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (ev.button > 0) return;
+    ev.preventDefault(); const row = g.closest('.wrow'); row.classList.add('drag'); list.style.userSelect = 'none';
     const move = e2 => {
+      e2.preventDefault();
       const el = document.elementFromPoint(e2.clientX, e2.clientY), over = el && el.closest('.wrow');
       if (over && over !== row && over.parentNode === list) { const r = over.getBoundingClientRect(); list.insertBefore(row, e2.clientY < r.top + r.height / 2 ? over : over.nextSibling); }
+      else if (!over) { const lr = list.getBoundingClientRect(); if (e2.clientY < lr.top) list.insertBefore(row, list.firstChild); else if (e2.clientY > lr.bottom) list.appendChild(row); } // 一覧の外まで引いたら端へ
       const sb = $('#s_body'), b = sb.getBoundingClientRect(); if (e2.clientY < b.top + 30) sb.scrollTop -= 12; else if (e2.clientY > b.bottom - 30) sb.scrollTop += 12; // 端まで来たら少し送る
     };
-    const up = () => { row.classList.remove('drag'); g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); };
-    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    const up = () => { row.classList.remove('drag'); list.style.userSelect = ''; document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); };
+    document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
   $('#cw_ok').onclick = () => {
     const rows = [...$('#cw_list').querySelectorAll('.wrow')];
