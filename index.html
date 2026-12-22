@@ -190,7 +190,8 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .wrow label{flex:1;font-size:14px}
 .mc .more{font-size:10px;color:var(--muted)}
 .ec{background:var(--c,#2f6fba);color:#fff;border:1px solid var(--c,#2f6fba);border-radius:4px;padding:0 4px;font-size:11px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ec.pend{background:#fff;color:var(--c,#2f6fba);border-style:dashed}
+.ec.pend{background:#fff;color:var(--c,#2f6fba)}
+.ec.pend{background:color-mix(in srgb,var(--c,#2f6fba) 16%,#fff);border-color:color-mix(in srgb,var(--c,#2f6fba) 45%,#fff)}
 .ec.no{text-decoration:line-through;opacity:.5}
 .ec.sd{background:#fde8e7;color:#b3261e;border-color:#e7b9b6}
 .wwrap{overflow:auto}
@@ -645,6 +646,7 @@ function holidays(y) {
 }
 // 会社休日：参加者が「会社休日」だけの予定（管理用だけが登録）。その日を祝日と同じ赤で塗り、名前を出す。予定の札は出さない（その日の一覧には出る）
 const HOLI = '会社休日';
+const holiOk = () => ADMIN && DATA.me === '管理者' && !DATA.viewAs; // 会社休日を登録・変更できるのはアカウント「管理者」だけ（業務部は不可。サーバーも同じ）
 let COMP = {};
 function buildComp() {
   COMP = {};
@@ -683,10 +685,17 @@ function siteDates() {
   const evs = evList().filter(e => e['現場名'] && e.mem.includes(INSP));
   return out.filter(x => !evs.some(e => e['現場名'] === x.site && e.d1 <= x.d1 && x.d1 <= e.d2));
 }
+// 札の濃さ：参加＝濃い色、未定（まだ答えていない）＝薄い色、不参加＝取り消し線（Yoko 12/23）。
+// 週（人別）ではその行の人の回答、月表示では自分の回答（自分が参加者でなければ濃い色）。予定を作った人は答えていなくても参加扱い。検査の行はいつも濃い色
+function evState(e, m) {
+  const who = m ? (m === INSP ? '' : m) : (evMine(e) ? myName() : '');
+  if (!who) return 'yes';
+  return e.ans[who] || (e['作成者'] === who ? 'yes' : '');
+}
 const canDrag = () => innerWidth >= 700 && !WORKER && !DATA.viewAs; // ドラッグはPCだけ
 const evChip = (e, d, m) => e.kind === 'site'
   ? `<div class="ec sd" data-site="${esc(e.site)}" data-d="${e.d1}" data-t="${e.t1}" data-k="${e.lb}" title="${esc(e.label)}（押すと担当者を入れられます）">${e.t1 ? e.t1 + ' ' : ''}${esc(e.label)}</div>`
-  : `<div class="ec${e.ans[myName()] === 'no' ? ' no' : ''}${evPending(e) ? ' pend' : ''}" data-ev="${e.id}"${canDrag() ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
+  : `<div class="ec${evState(e, m) === 'no' ? ' no' : ''}${evState(e, m) === '' ? ' pend' : ''}" data-ev=""${e.id}"${canDrag() ? ` draggable="true" data-d="${d}"${m ? ` data-m="${esc(m)}"` : ''}` : ''} style="--c:${esc(evColor(e))}" title="${esc(evTitle(e))}（${esc(e.mem.join('、'))}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${esc(evTitle(e))}${e['件名'] && e['現場名'] ? ' ' + esc(siteLabel(e['現場名'])) : ''}</div>`;
 function renderCal() {
   if (!DATA || !$('#calpage')) return;
   if (WORKER) { if (document.body.classList.contains('cal')) showTab('map'); return; } // 外注は予定なし
@@ -846,7 +855,7 @@ function openEvent(id, init) {
   flushFlags(); cancelPick(); curSite = null; init = init || {};
   const e = id ? evList().find(x => x.id === id) : null; if (id && !e) { toast('その予定は見つかりません'); return; }
   const isHoli = !!(e ? e.mem.includes(HOLI) : init.holi);
-  const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine) && !(e && isHoli && !ADMIN);
+  const mine = myName(), can = !DATA.viewAs && (!e || !WORKER || e['作成者'] === mine) && !(e && isHoli && !holiOk());
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
     : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: init.members || [mine], place: '', memo: '', color: init.color || ECOL[0] };
@@ -859,7 +868,7 @@ function openEvent(id, init) {
     `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
-    ${ADMIN || isHoli ? `<div class="row" style="margin-bottom:8px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_holi"${isHoli ? ' checked' : ''}> 会社の休日にする（全員のカレンダーでこの日が赤くなります）</label></div>` : ''}
+    ${holiOk() || isHoli ? `<div class="row" style="margin-bottom:8px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_holi"${isHoli ? ' checked' : ''}> 会社の休日にする（全員のカレンダーでこの日が赤くなります）</label></div>` : ''}
     <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div></div>
     <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><input type="time" id="ev_t1" value="${v.t1 || '08:00'}"></div>
     <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><input type="time" id="ev_t2" value="${v.t2 || '17:00'}"></div>
