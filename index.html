@@ -118,7 +118,10 @@ table.pv tr.sel th{background:#dfe8f6}
 input[type=date],select.f,textarea,input.f{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff;width:100%}
 textarea{min-height:60px;resize:vertical}
 input[type=time]{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
-.row.dt{flex-wrap:nowrap}.row.dt label{width:96px;flex:none}.row.dt input[type=date]{flex:1;min-width:0;width:auto}.row.dt input[type=time]{width:92px;flex:none}.row.dt select.tsel{width:92px;flex:none;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
+.row.dt{flex-wrap:nowrap}.row.dt label{width:96px;flex:none}.row.dt input[type=date]{flex:1;min-width:0;width:auto}.row.dt input[type=time]{width:92px;flex:none}#tpop{position:fixed;z-index:1200;background:#fff;border:1px solid #8a8a84;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow-y:auto;overscroll-behavior:contain;width:92px}
+#tpop div{height:28px;line-height:28px;padding:0 12px;cursor:pointer;font-size:14px}
+#tpop div:hover{background:#eceae3}#tpop div.on{background:#2f6fd0;color:#fff}
+.row.dt select.tsel{width:92px;flex:none;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
 button.clr{border:0;background:#eee;border-radius:50%;width:26px;height:26px;flex:none;color:var(--muted)}
 button.del{float:right;border:1px solid var(--line);background:#fff;color:var(--red);border-radius:6px;font-size:12px;padding:4px 10px;margin-left:8px}
 #who{cursor:pointer}#who:empty{display:none}
@@ -960,6 +963,34 @@ function openHoli() {
     } catch (err) { toast(err.message); $('#ho_add').disabled = false; }
   };
 }
+// PC（マウス）では、時刻の一覧を自前で出す（Yoko 12/22）。ブラウザ標準の一覧はホイール1目盛りで8時間ぶんも飛ぶことがあり、こちらで量を決められないため。
+// ホイール1目盛り＝2行（1時間）。10行ぶん見せて、選んだ時刻を真ん中に出す。選ぶと確定して閉じる。スマホ（タッチ）は標準のまま（回して選ぶ形が使いやすい）
+(() => {
+  const ROW = 28; let pop = null, sel = null;
+  const close = () => { if (pop) { pop.remove(); pop = null; sel = null; } };
+  const open = el => {
+    close(); sel = el; pop = document.createElement('div'); pop.id = 'tpop';
+    pop.innerHTML = [...el.options].map(o => `<div data-v="${esc(o.value)}"${o.value === el.value ? ' class="on"' : ''}>${esc(o.text)}</div>`).join('');
+    $('#sheet').appendChild(pop);
+    const r = el.getBoundingClientRect(), h = Math.min(el.options.length, 10) * ROW + 2, below = innerHeight - r.bottom - 6;
+    pop.style.height = h + 'px'; pop.style.left = r.left + 'px'; pop.style.width = Math.max(92, r.width) + 'px';
+    pop.style.top = (below >= h || below >= r.top ? r.bottom + 2 : Math.max(4, r.top - h - 2)) + 'px';
+    if (below < h && below >= r.top) pop.style.height = Math.max(ROW * 3, below) + 'px';
+    const on = pop.querySelector('.on'); if (on) pop.scrollTop = on.offsetTop - (pop.clientHeight - ROW) / 2;
+    pop.addEventListener('wheel', ev => { ev.preventDefault(); pop.scrollTop += Math.sign(ev.deltaY) * ROW * 2; }, { passive: false });
+    pop.addEventListener('click', ev => { const d = ev.target.closest('[data-v]'); if (!d) return; const el2 = sel; close(); el2.value = d.dataset.v; el2.dispatchEvent(new Event('change', { bubbles: true })); el2.focus(); });
+  };
+  document.addEventListener('mousedown', ev => {
+    const el = ev.target.closest && ev.target.closest('select.tsel');
+    if (el && !el.disabled && matchMedia('(hover:hover) and (pointer:fine)').matches) { ev.preventDefault(); if (sel === el) close(); else { el.focus(); open(el); } return; }
+    if (pop && !pop.contains(ev.target)) close();
+  }, true);
+  document.addEventListener('keydown', ev => { if (pop && (ev.key === 'Escape' || ev.key === 'Tab')) close(); }, true);
+  window.addEventListener('resize', close);
+  $('#s_body').addEventListener('scroll', close);
+  new MutationObserver(() => { if (sel && !document.contains(sel)) close(); }).observe($('#s_body'), { childList: true });
+  new MutationObserver(() => { if (!$('#sheet').classList.contains('open')) close(); }).observe($('#sheet'), { attributes: true, attributeFilter: ['class'] });
+})();
 // 予定の時刻は30分刻みの一覧から選ぶ（Yoko 12/22：PCの時刻入力は時と分の輪が回しにくく、選んでも閉じない。00分と30分で足りる）。
 // 取り込んだ予定などで 13:15 のような半端な時刻が入っているときは、その時刻も一覧に足して消えないようにする
 const timeOpts = cur => { const a = []; for (let h = 0; h < 24; h++) a.push(`${p2(h)}:00`, `${p2(h)}:30`); if (cur && !a.includes(cur)) { a.push(cur); a.sort(); } return a.map(t => `<option${t === cur ? ' selected' : ''}>${t}</option>`).join(''); };
