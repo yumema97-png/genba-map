@@ -198,9 +198,9 @@ begin
     -- 予定：社内・管理用だけ。外注には返さない（2026-12-22 Yoko：外注は予定を使わない・見せない）。古いもの（終わって400日超）は返さない
     'events', case when r <> 'worker' then (select coalesce(jsonb_agg(to_jsonb(e) order by e."開始", e.id), '[]') from events e
                where e."終了" > _now() - interval '400 days') else '[]'::jsonb end,
-    -- 予定の参加者に選べる人（外注には返さない）
+    -- 予定の参加者に選べる人（社内・管理用だけ。外注は予定に入れない・外注には返さない）
     'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
-                 order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '')
+                 order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" <> 'worker')
                else '[]'::jsonb end,
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
@@ -388,6 +388,7 @@ begin
   elsif p_action = 'saveAccount' then
     nm := _t(b, 'name'); kind := coalesce(nullif(_t(b, 'kind'), ''), 'worker');
     if nm = '' then return jsonb_build_object('ok', false, 'error', '名前を入れてください'); end if;
+    if nm in ('検査', '会社休日') then return jsonb_build_object('ok', false, 'error', 'その名前は予定の特別な行に使っているので付けられません'); end if;
     if kind not in ('admin', 'staff', 'worker') then return jsonb_build_object('ok', false, 'error', '種別が不正です'); end if;
     if kind <> 'worker' and _t(b, 'newPw') = '' then return jsonb_build_object('ok', false, 'error', 'パスワードを入れてください'); end if;
     if kind <> 'admin' and not exists (select 1 from accounts where "種別" = 'admin' and "名前" <> coalesce(nullif(_t(b, 'oldName'), ''), nm)) then
@@ -405,6 +406,13 @@ begin
     update accounts set "名前" = nm, "パスワード" = _t(b, 'newPw'), "担当名" = case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, "種別" = kind
       where "名前" = coalesce(nullif(_t(b, 'oldName'), ''), nm);
     get diagnostics n = row_count;
+    -- 名前を変えたら、予定の参加者・回答・作成者の名前も一緒に直す（直さないと、その人の予定が行に出なくなり、次の保存で参加者から落ちる）
+    if n > 0 and _t(b, 'oldName') <> '' and _t(b, 'oldName') <> nm then
+      update events set "参加者" = array_replace("参加者", _t(b, 'oldName'), nm),
+        "回答" = (case when "回答" ? _t(b, 'oldName') then ("回答" - _t(b, 'oldName')) || jsonb_build_object(nm, "回答" -> _t(b, 'oldName')) else "回答" end),
+        "作成者" = (case when "作成者" = _t(b, 'oldName') then nm else "作成者" end)
+      where _t(b, 'oldName') = any("参加者") or "作成者" = _t(b, 'oldName');
+    end if;
     if n = 0 then insert into accounts values (nm, _t(b, 'newPw'), case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, _t(b, 'memo'), kind); end if;
     return jsonb_build_object('ok', true);
 
@@ -420,33 +428,48 @@ begin
     eid := nullif(_t(b, 'id'), '')::bigint;
     nm := _t(b, 'title'); t1 := _ts(b, 'start'); t2 := coalesce(_ts(b, 'end'), t1);
     if t1 is null then return jsonb_build_object('ok', false, 'error', '開始の日付を入れてください'); end if;
+    if t1 < timestamp '2020-01-01' or t1 >= timestamp '2100-01-01' then return jsonb_build_object('ok', false, 'error', '日付の年を確かめてください'); end if;
     if t2 < t1 then return jsonb_build_object('ok', false, 'error', '終了が開始より前になっています'); end if;
     if t2 > t1 + interval '366 days' then return jsonb_build_object('ok', false, 'error', '期間が長すぎます（1年まで）'); end if;
     if nm = '' and site = '' then return jsonb_build_object('ok', false, 'error', '件名を入れてください（物件を選べば空でもかまいません）'); end if;
     if length(nm) > 100 or length(_t(b, 'place')) > 200 or length(_t(b, 'memo')) > 2000 then return jsonb_build_object('ok', false, 'error', '文字が長すぎます'); end if;
-    if site <> '' and not exists (select 1 from all_sites_j() s where s.n = site) then return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site); end if;
+    if eid is not null then
+      select * into ev from events where id = eid;
+      if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
+      if not (r = 'meeting' and u = '管理者') and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は「管理者」のアカウントだけ変えられます'); end if;
+      -- 開いたあとにほかの人が変えていたら止める（後から保存した人が、先の人の変更を黙って消さないように）。base＝画面が開いたときの更新日時
+      if _t(b, 'base') <> '' and to_char(ev."更新日時", 'YYYY-MM-DD"T"HH24:MI:SS') <> left(_t(b, 'base'), 19) then
+        return jsonb_build_object('ok', false, 'error', 'ほかの人がこの予定を変えました（' || ev."更新者" || '）。いったん閉じて、開き直してから直してください');
+      end if;
+    end if;
+    -- 物件：変えていないなら、一覧から消えた物件でもそのまま通す（Excel で名前が変わっても予定を直せるように）
+    if site <> '' and not (eid is not null and site = ev."現場名") and not exists (select 1 from all_sites_j() s where s.n = site) then
+      return jsonb_build_object('ok', false, 'error', '物件が見つかりません：' || site);
+    end if;
+    -- 参加者：社内・管理用のアカウントだけ（外注は入れない＝Yoko 2026-12-23）。もとから入っていた名前は、アカウントが消えていても残す。
+    -- 「検査」は人ではなく検査の予定をまとめる行。「会社休日」はその日を休みとして塗る印で、アカウント「管理者」だけが付けられる（名前で見ているので、アカウント名を変えるときはここも直す）
     select coalesce(array_agg(distinct x), '{}') into mem
       from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
-      where x = '検査' or (x = '会社休日' and r = 'meeting' and u = '管理者') or exists (select 1 from accounts where "名前" = x);
-      -- 「検査」は人ではなく、検査の予定をまとめる行（2026-12-22〜）。「会社休日」はその日を休みとして塗る印で、アカウント「管理者」だけが付けられる（2026-12-23〜。業務部は不可＝Yoko 指定。名前で見ているので、アカウント名を変えるときはここも直す）
-    if cardinality(mem) = 0 then mem := array[u]; end if; -- 外注は予定を使えない（上で断っている）
+      where x = '検査' or (x = '会社休日' and r = 'meeting' and u = '管理者')
+         or exists (select 1 from accounts where "名前" = x and "種別" <> 'worker')
+         or (eid is not null and x <> '会社休日' and x = any(ev."参加者"));
+    if cardinality(mem) = 0 then mem := array[u]; end if;
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
       insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時")
       values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now())
       returning id into eid;
     else
-      select * into ev from events where id = eid;
-      if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
-      if not (r = 'meeting' and u = '管理者') and ev."参加者" @> array['会社休日'] then return jsonb_build_object('ok', false, 'error', '会社休日は「管理者」のアカウントだけ変えられます'); end if;
       moved := ev."開始" <> t1 or ev."終了" <> t2;
-      -- 日時が変わったら、ほかの人の回答は取り消す（もう一度答えてもらう）。参加者から外れた人の回答も消す
+      -- 日時が変わったら、ほかの人の回答は取り消す（もう一度答えてもらう）。参加者から外れた人の回答も消す。
+      -- 自分で自分を参加者に足したときは「参加」にする（自分で入れたのに回答待ちにならないように）
       update events set "件名" = nm, "開始" = t1, "終了" = t2, "終日" = coalesce((b ->> 'allday')::boolean, false), "参加者" = mem,
         "現場名" = site, "場所" = _t(b, 'place'), "メモ" = _t(b, 'memo'), "色" = v, "更新者" = u, "更新日時" = _now(),
         "回答" = (select coalesce(jsonb_object_agg(q.key, q.value), '{}'::jsonb) from jsonb_each(ev."回答") q where q.key = any(mem) and (not moved or q.key = u))
+                 || (case when u = any(mem) and not (u = any(ev."参加者")) then jsonb_build_object(u, 'yes') else '{}'::jsonb end)
       where id = eid;
     end if;
-    return jsonb_build_object('ok', true, 'id', eid);
+    return jsonb_build_object('ok', true, 'id', eid, 'at', (select "更新日時" from events where id = eid));
 
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
