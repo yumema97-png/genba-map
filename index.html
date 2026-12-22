@@ -56,8 +56,8 @@ header select{border:0;border-radius:6px;padding:4px 6px;font-size:12px;max-widt
 .motobar button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 body.meet header .chip[data-c],body.meet #unvisited{display:none}
 #meetchip{display:none}body.admin #meetchip{display:inline-flex}
-/* ⚙設定 と 👤 はヘッダーの右端へ（めったに使わないので。Yoko 12/23）。外注は設定なし */
-#settings{margin-left:auto}body.worker #settings{display:none}body.worker #who{margin-left:auto}
+/* ⚙設定 はヘッダーの右端へ（めったに使わないので。Yoko 12/23）。ログイン中の名前（👤）はヘッダーに出さず、設定の中に出す（要素 #who は残してあるが見せない） */
+#settings{margin-left:auto}#who{display:none}
 .adm{width:100%;border-collapse:collapse;font-size:13px}.adm th,.adm td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
 .adm input{border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:100%;font-family:ui-monospace,Consolas,monospace}
 .adm td.b{white-space:nowrap;text-align:right}
@@ -306,7 +306,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
   <span class="chip" id="reload">更新</span>
   <span class="chip tog" id="meetchip" title="金額入りの会議用の表示に切り替える（この端末で覚えます）">会議表示</span>
   <select id="viewas" title="ほかの人のアカウントで、どう見えているかを見る（見るだけ）"></select>
-  <span class="chip" id="settings" title="予定の表示（並べる人・順番）、アカウントの管理（管理用だけ）">⚙設定</span>
+  <span class="chip" id="settings" title="予定の表示（並べる人・順番）、アカウントの管理（管理用だけ）、ログアウト">⚙設定</span>
   <span class="chip" id="who" title="いまログインしている人。押すとログアウト"></span>
 </header>
 <div id="vabar"><span id="va_t"></span><button id="va_back">戻る</button></div>
@@ -1462,7 +1462,7 @@ function openSettings() {
   $('#s_title').innerHTML = '設定';
   $('#s_body').innerHTML = (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (ADMIN ? `<div class="sec"><h3>アカウント</h3>${line('アカウントの追加・変更（管理用のアカウントだけ）', 'st_acc', '開く')}</div>` : '') +
-    `<div class="sec"><h3>ログイン</h3>${line('👤 ' + esc(store.get('user') || '') + ' でログイン中', 'st_out', 'ログアウト')}</div>`;
+    `<div class="sec"><h3>ログイン</h3>${line('👤 <b>' + esc(store.get('user') || '') + '</b> でログイン中' + (DATA && DATA.viewAs ? `（いまは「${esc(DATA.viewAs)}」の見え方を表示中）` : ''), 'st_out', 'ログアウト')}</div>`;
   $('#sheet').classList.add('open');
   if ($('#st_who')) $('#st_who').onclick = openCalWho;
   if ($('#st_acc')) $('#st_acc').onclick = openAdmin;
