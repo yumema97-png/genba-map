@@ -889,7 +889,7 @@ async function moveEv(id, fromD, toD, fromM, toM) {
 }
 // 物件の検査日（自動の札）から、検査の予定を作る：検査＋自分を入れた状態で開く。保存すると自動の札は予定に置き換わる
 function openInsp(x) {
-  openEvent(null, { site: x.site, date: x.d, t1: x.t || '', title: x.k === '建確' ? '建築確認検査' : '消防検査', members: [INSP, myName()], color: INSP_COL, auto: x.k === '建確' ? '建確' : '消検' });
+  openEvent(null, { site: x.site, date: x.d, t1: x.t || '', title: x.k === '建確' ? '建築確認検査' : '消防検査', members: [INSP], color: INSP_COL, auto: x.k === '建確' ? '建確' : '消検' });
 }
 // その日の予定の一覧
 function openDay(d) {
