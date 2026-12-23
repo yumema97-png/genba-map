@@ -1,6 +1,6 @@
 {
-  "name": "業務アプリ",
-  "short_name": "業務アプリ",
+  "name": "社内ポータル",
+  "short_name": "社内ポータル",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

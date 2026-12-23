@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2b2f36">
-<meta name="apple-mobile-web-app-title" content="業務アプリ">
-<title>業務アプリ</title>
+<meta name="apple-mobile-web-app-title" content="社内ポータル">
+<title>社内ポータル</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -183,6 +183,14 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .tabs .bdg{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:#d64541;color:#fff;font-size:10px;font-style:normal;text-align:center;margin-left:4px;padding:0 4px;font-weight:700}
 .cbar{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .cbar b{font-size:15px;margin:0 6px}
+/* 予定の上の帯：PC は1行（＋予定は右端）。スマホは2行（1行目＝月送りと＋予定、2行目＝切り替えと虫めがね。検索欄は虫めがねを押したときだけ3行目に出す。Yoko 12/24） */
+.cbar #c_q{flex:1;min-width:150px;max-width:280px;padding:4px 8px}
+.cbar #c_add{order:9;margin-left:auto}.cbar .cbr,.cbar #c_qb{display:none}
+@media (max-width:899px){
+  .cbar #c_add{order:0}.cbar .cbr{display:block;flex-basis:100%;height:0}
+  .cbar #c_qb{display:inline-flex;align-items:center;margin-left:auto;padding:5px 8px}.cbar.qopen #c_qb{background:var(--acc);color:#fff}
+  .cbar #c_q{display:none}.cbar.qopen #c_q{display:block;flex-basis:100%;max-width:none}
+}
 .tg{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;user-select:none;background:#fff}
 .tg.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .cpend{margin:8px 10px;border:1px solid #e7b9b6;background:#fff5f4;border-radius:10px;padding:8px 10px}
@@ -318,7 +326,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 </head>
 <body>
 <div id="login"><form id="loginf">
-  <h2>業務アプリ</h2>
+  <h2>社内ポータル</h2>
   <label>パスワード<input id="l_pw" class="f" type="password" autocomplete="current-password"></label>
   <div style="font-size:11px;color:var(--muted)">自分のパスワードを入れてください。記録はそのパスワードの人の名前で残ります</div>
   <button class="btn" type="submit">開く</button>
@@ -326,7 +334,7 @@ small.sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
 </form></div>
 
 <header>
-  <h1>業務アプリ<small id="impinfo" class="imp"></small></h1>
+  <h1>社内ポータル<small id="impinfo" class="imp"></small></h1>
   <div class="tabs"><span class="on" data-t="map">地図</span><span data-t="list">一覧</span><span data-t="hist">履歴</span><span data-t="cal">予定</span></div>
   <span class="chip" data-c="赤"><i class="dot" style="background:var(--red)"></i>60日 <b></b></span>
   <span class="chip" data-c="黄"><i class="dot" style="background:var(--yel)"></i>90日 <b></b></span>
@@ -734,6 +742,7 @@ const holName = d => holidays(+d.slice(0, 4))[d] || COMP[d] || '';
 const myName = () => (DATA && (DATA.viewAs || DATA.me)) || '';
 const calWide = () => innerWidth >= 900; // 時間軸の表示：PC は1週間（「週」）、スマホは1日（「日」）
 let dayKey = '', dayToday = false;
+let calQOpen = false; // スマホ：検索欄を出しているか
 let calView = ['day', 'month'].includes(store.get('calview')) ? store.get('calview') : 'mpeople', calDay = ymdOf(new Date()), calWho = '', calMWho = ''; // month＝スマホだけの「月」（1人の1か月をマス目で。calMWho＝だれの分か。空は自分。Yoko 12/23） // day＝日（1人の1日を時間軸で。calWho＝だれの分か）／mpeople＝月（人別）。「月」のカレンダーは 12/22 にやめた（Yoko。下の month の枝は使っていない）。 // month＝月のカレンダー／mpeople＝月（人別）。週（人別）は月（人別）で足りるのでやめた（Yoko 12/22。端末に week が残っていたら月（人別）で開く）
 const calMine = false, calSites = true; // 「自分だけ」「検査」の切り替えはやめた（Yoko 12/23）。全員の予定と検査の行をいつも出す
 // 月（人別）に並べる順番。「表示する人」で並べ替えた順（端末ごと）。並べ替えていなければ自分が一番上
@@ -884,12 +893,13 @@ function renderCal() {
   const oldD = $('#calpage').querySelector('.dwrap'), keepY = oldD && oldD.clientHeight && calScKey === dayKey ? oldD.scrollTop : -1, keepDX = oldD ? oldD.scrollLeft : 0;
   const scKey = calView === 'day' ? dayKey : calView + ':' + calDay.slice(0, 7), scNew = scKey !== calScKey, oldW = $('#calpage').querySelector('.wwrap'), keepX = oldW && scKey === calScKey ? oldW.scrollLeft : 0;
   calScKey = scKey;
-  $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
-    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="自分の1週間を時間で見る">週</span><span class="tg${calView === 'month' ? ' on' : ''}" data-v="month" title="1人の1か月をカレンダーで見る">月</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
+  $('#calpage').innerHTML = `<div class="cbar${calQOpen || calQ ? ' qopen' : ''}"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
+    `<button class="btn sm" id="c_add">＋予定</button><i class="cbr"></i>` +
+    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="自分の1週間を時間で見る">週</span><span class="tg${calView === 'month' ? ' on' : ''}" data-v="month" title="1人の1か月をカレンダーで見る">月</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="全員の1か月を、人を縦・日を横に並べて見る">全員</span>` +
     (calView === 'month' ? `<select id="c_mwho" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="だれの予定を見るか"><option value="">自分の予定</option>${[INSP, ...calNames()].filter(n => n !== mine).map(n => `<option value="${esc(n)}"${calMWho === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '') +
-    (calView === 'mpeople' ? `<select id="c_grp" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="並べる人を切り替える"><option value="">自分の並び</option><option value="all"${calGrpNow() === 'all' ? ' selected' : ''}>全員</option>${deptList().map(d => `<option value="d:${esc(d)}"${calGrpNow() === 'd:' + d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>` : '') +
-    `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
-    `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
+    (calView === 'mpeople' ? `<select id="c_grp" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="並べる人を切り替える"><option value="">自分の並び</option><option value="all"${calGrpNow() === 'all' ? ' selected' : ''}>全部の部署</option>${deptList().map(d => `<option value="d:${esc(d)}"${calGrpNow() === 'd:' + d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>` : '') +
+    `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}">` +
+    `<button class="btn sub sm" id="c_qb" title="予定を検索" aria-label="予定を検索"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg></button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + `<div class="cbody">${body}</div>`;
   const pg = $('#calpage');
   if (keepX && pg.querySelector('.wwrap')) pg.querySelector('.wwrap').scrollLeft = keepX;
@@ -916,6 +926,7 @@ function renderCal() {
   qi.oninput = ev => { if (imeOn || (ev && ev.isComposing)) return; runQ(); };
   qi.addEventListener('compositionstart', () => { imeOn = true; });
   qi.addEventListener('compositionend', () => { imeOn = false; runQ(); });
+  $('#c_qb').onclick = () => { calQOpen = !(calQOpen || calQ); if (!calQOpen) calQ = ''; renderCal(); if (calQOpen) $('#c_q').focus(); }; // スマホ：虫めがねで検索欄を出す・しまう（しまうと検索もやめる）
   if (keepQ) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
   if ($('#c_mwho')) $('#c_mwho').onchange = () => { calMWho = $('#c_mwho').value; renderCal(); };
   if ($('#c_grp')) $('#c_grp').onchange = () => { calGrp = $('#c_grp').value; store.set('calgrp', calGrp); renderCal(); };
@@ -1016,8 +1027,9 @@ function openInsp(x) {
   openEvent(null, { site: x.site, date: x.d, t1: x.t || '', title: x.k === '建確' ? '建築確認検査' : '消防検査', members: [INSP], color: INSP_COL, auto: x.k === '建確' ? '建確' : '消検' });
 }
 // その日の予定の一覧
+let dayCur = null; // いま開いている「その日の一覧」（左右に払って前後の日へ移るため）
 function openDay(d, who) { // who を渡すと、その人の分だけ（スマホの「月」から）
-  flushFlags(); cancelPick(); curSite = null;
+  flushFlags(); cancelPick(); curSite = null; dayCur = { d, who };
   const its = evList().filter(e => e.d1 <= d && d <= e.d2 && (who ? e.mem.includes(who) || e.mem.includes(HOLI) : (!calMine || evMine(e) || e.mem.includes(HOLI) || (calSites && e.mem.includes(INSP))))).sort((x, y) => (x.t1 || '').localeCompare(y.t1 || '')), sds = who && who !== INSP ? [] : siteDates().filter(x => x.d1 === d);
   $('#s_title').innerHTML = `${fmtD(d)}の予定${who ? `（${esc(who)}）` : ''}<small>${its.length}件${sds.length ? `／検査日 ${sds.length}件` : ''}</small>`;
   $('#s_body').innerHTML = `<div class="sec">${its.map(e => `<div class="dayev${e.ans[myName()] === 'no' ? ' no' : ''}" data-ev="${e.id}" style="--c:${esc(evColor(e))};margin-bottom:8px"><b>${esc(evTitle(e))}</b>${evPending(e) ? ' <span class="tag" style="background:#fde8e7;color:#b3261e">回答待ち</span>' : ''}` +
@@ -1785,6 +1797,20 @@ document.addEventListener('click', ev => {
   if (Date.now() - sheetBlockAt < 800 && !$('#sheet').contains(ev.target)) { ev.stopPropagation(); ev.preventDefault(); }
 }, true);
 const justClosed = () => Date.now() - sheetClosedAt < 600;
+// スマホ：その日の一覧を左右に払うと前日・翌日へ（Yoko 12/24）。月が変わったら後ろのカレンダーもその月にする
+(() => {
+  const sh = $('#sheet'), bd = $('#s_body'); let p = null;
+  sh.addEventListener('touchstart', ev => { p = innerWidth < 900 && ev.touches.length === 1 && dayCur && $('#d_add') && sh.classList.contains('open') ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null; }, { passive: true });
+  sh.addEventListener('touchend', ev => {
+    if (!p || !dayCur || !$('#d_add')) { p = null; return; }
+    const t = ev.changedTouches[0], dx = t.clientX - p.x, dy = t.clientY - p.y; p = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    const nd = addDays(dayCur.d, dx < 0 ? 1 : -1), who = dayCur.who;
+    if (calView !== 'day' && nd.slice(0, 7) !== calDay.slice(0, 7)) { calDay = nd; renderCal(); }
+    openDay(nd, who); bd.scrollTop = 0;
+    if (bd.animate) bd.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 160 });
+  }, { passive: true });
+})();
 // スマホ：パネルを下へ引くと閉じる（Yoko 12/22。上の灰色のつまみが目印）。中身を一番上まで戻した状態、または見出しから下へ引いたときだけ効く。
 // 指に付いて下がり、90px 以上引いて離すと閉じる。入力の途中なら閉じずに元へ戻す（外を押したときと同じ扱い）。PC の右パネル（幅900px以上）では効かない
 (() => {
