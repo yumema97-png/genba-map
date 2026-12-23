@@ -797,7 +797,6 @@ function renderCal() {
   if (!DATA || !$('#calpage')) return;
   if (WORKER) { if (document.body.classList.contains('cal')) showTab('map'); return; } // 外注は予定なし
   buildComp();
-  if (calView === 'month' && calWide()) calView = 'mpeople'; // 「月」のマス目はスマホだけ（PCは月（人別））
   const evs = evList().filter(e => !e.mem.includes(HOLI)), today = ymdOf(new Date()), sds = siteDates(), mine = myName();
   const pend = evs.filter(evPending);
   const tab = document.querySelector('.tabs span[data-t="cal"]'); if (tab) tab.innerHTML = '予定' + (pend.length ? `<i class="bdg">${pend.length}</i>` : '');
@@ -886,7 +885,7 @@ function renderCal() {
   const scKey = calView === 'day' ? dayKey : calView + ':' + calDay.slice(0, 7), scNew = scKey !== calScKey, oldW = $('#calpage').querySelector('.wwrap'), keepX = oldW && scKey === calScKey ? oldW.scrollLeft : 0;
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
-    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="自分の1週間を時間で見る">週</span>${calWide() ? '' : `<span class="tg${calView === 'month' ? ' on' : ''}" data-v="month" title="1人の1か月をカレンダーで見る">月</span>`}<span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
+    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="自分の1週間を時間で見る">週</span><span class="tg${calView === 'month' ? ' on' : ''}" data-v="month" title="1人の1か月をカレンダーで見る">月</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
     (calView === 'month' ? `<select id="c_mwho" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="だれの予定を見るか"><option value="">自分の予定</option>${[INSP, ...calNames()].filter(n => n !== mine).map(n => `<option value="${esc(n)}"${calMWho === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '') +
     (calView === 'mpeople' ? `<select id="c_grp" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="並べる人を切り替える"><option value="">自分の並び</option><option value="all"${calGrpNow() === 'all' ? ' selected' : ''}>全員</option>${deptList().map(d => `<option value="d:${esc(d)}"${calGrpNow() === 'd:' + d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>` : '') +
     `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
