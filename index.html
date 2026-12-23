@@ -254,6 +254,7 @@ body:not(.list) #meetchip{display:none!important} /* 会議表示が効くのは
 .sev{padding:4px 0;border-bottom:1px solid var(--line);cursor:pointer}
 /* 外注は予定を使わない（サーバーも返さない） */
 body.worker .tabs span[data-t="cal"],body.worker #bnav [data-t="cal"]{display:none}
+body.onetab #bnav,body.onetab header .tabs,body.onetab #impinfo{display:none!important} /* 出す画面が1つだけの部署は、切り替えごと出さない */
 /* スマホ：画面の下にアイコンを並べて切り替える（Yoko 12/22）。幅900px以上（PC）は今までどおり上のタブ */
 #bnav{display:none;flex:none;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));justify-content:space-around;user-select:none;-webkit-user-select:none}
 #bnav span{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 3px;border-radius:12px;font-size:10px;color:var(--muted);cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
@@ -534,7 +535,7 @@ function build() {
   $('#impinfo').textContent = DATA.importedAt ? `Excel取込 ${fmtShort(DATA.importedAt)}` : '';
   $('#impinfo').title = DATA.excelAt ? `取り込んだExcelの更新日時：${fmtShort(DATA.excelAt)}（毎晩サーバーから複製、翌朝取り込み）` : '';
   document.querySelectorAll('.chip[data-c]').forEach(ch => ch.querySelector('b').textContent = DATA.sitesX.filter(s => s.cat === ch.dataset.c).length);
-  render(); renderHist(); renderCal();
+  render(); renderHist(); renderCal(); applyMenu();
   if (!startDone) { startDone = true; const t = startTab(); if (t !== 'map') showTab(t); }
   if (curSite && !isEditing()) openSite(curSite);
 }
@@ -644,7 +645,18 @@ function showTab(t) {
 document.querySelectorAll('.tabs span,#bnav span').forEach(x => x.onclick = () => { if ($('#sheet').classList.contains('open') && !sheetDirty) $('#s_close').click(); showTab(x.dataset.t); });
 // 最初に開く画面（設定で選ぶ。アカウントごと。Yoko 12/22）。選んでいなければ地図。外注は予定を開けないので地図
 const START_TABS = [['cal', '予定'], ['map', '地図'], ['list', '一覧'], ['hist', '履歴']];
-const startTab = () => { let t = (DATA && DATA.prefs && DATA.prefs.start) || store.get('start') || 'map'; if (!START_TABS.some(x => x[0] === t) || (t === 'cal' && WORKER)) t = 'map'; return t; };
+// 部署ごとのメニュー（2026-12-23 Yoko）：ここに書いた部署は、その画面だけを出す。書いていない部署・共用のアカウントは全部。隠すだけで、データの出し分けはしていない
+const DEPT_TABS = { '営業部': ['cal'], '社長': ['cal'] };
+const myTabs = () => WORKER ? ['map', 'list', 'hist'] : (DATA && DEPT_TABS[deptOf(DATA.me)]) || START_TABS.map(x => x[0]);
+const startTab = () => { const ts = myTabs(); let t = (DATA && DATA.prefs && DATA.prefs.start) || store.get('start') || 'map'; if (!ts.includes(t)) t = ts.includes('map') ? 'map' : ts[0]; return t; };
+function applyMenu() {
+  const ts = myTabs();
+  document.querySelectorAll('.tabs span,#bnav span').forEach(x => x.style.display = ts.includes(x.dataset.t) ? '' : 'none');
+  document.body.classList.toggle('onetab', ts.length < 2);
+  const cur = ['list', 'hist', 'cal'].find(c => document.body.classList.contains(c)) || 'map';
+  if (startDone && !ts.includes(cur)) showTab(ts[0]);
+}
+const MENTE_URL = 'https://tenken-kanri.vercel.app/login'; // メンテナンス部の点検管理アプリ（別のアプリ・別のログイン。リンクで開くだけ）
 let startDone = false; // 開いたとき・ログインしたときに1回だけ、その画面へ切り替える
 
 // ===== 訪問履歴（物件に関係なく新しい順。メモの見返し用） =====
@@ -1672,10 +1684,11 @@ function openSettings() {
   flushFlags(); cancelPick(); curSite = null;
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
   $('#s_title').innerHTML = '設定';
-  $('#s_body').innerHTML = `<div class="sec"><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => !(WORKER && x[0] === 'cal')).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
+  $('#s_body').innerHTML = `<div class="sec"${myTabs().length < 2 ? ' style="display:none"' : ''}><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => myTabs().includes(x[0])).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
     (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
     (!WORKER && !DATA.viewAs ? `<div class="sec"><h3>アカウント</h3>${line(ADMIN ? 'アカウントの追加・変更・削除、パスワードの再発行' : 'アカウントの追加（変更・削除・パスワードの再発行は、管理の印がある人だけ）', 'st_acc', '開く')}</div>` : '') +
+    (WORKER ? '' : `<div class="sec"><h3>ほかのアプリ</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">点検管理（メンテナンス部）。別のアプリなので、ログインは向こうのものです</span><a class="btn sub" href="${MENTE_URL}" target="_blank" rel="noopener" style="text-decoration:none">開く</a></div></div>`) +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
       <label class="fl2">新しいパスワード（6文字以上）<input class="f" id="pw_new" type="password" autocomplete="new-password"></label>
       <label class="fl2">新しいパスワード（もう一度）<input class="f" id="pw_new2" type="password" autocomplete="new-password"></label>
