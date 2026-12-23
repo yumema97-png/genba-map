@@ -769,7 +769,8 @@ function evList() {
     t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {}, fac: e['設備'] || [] }));
 }
 // 設備（車・会議室。2026-12-24 Yoko）：予定に「使うもの」として付ける。nodup＝同じ時間に2つの予定では使えない（サーバーが保存のときに止める）
-const facList = () => (DATA && DATA.facilities) || [];
+const FAC_ON = false;   // 車・会議室の予約はいったん隠す（2026-12-24 Yoko。出すときは true に）
+const facList = () => (FAC_ON && DATA && DATA.facilities) || [];
 const siteLabel = n => { const s = (DATA.sitesX || []).find(x => x['現場名'] === n); return s ? (s.alias || n) : n; };
 const evTitle = e => (e['非公開'] ? '🔒' : '') + (e['件名'] || siteLabel(e['現場名']) || '（件名なし）'); // 🔒＝非公開（作った本人にしか返ってこない）
 const INSP_COL = '#d64541'; // 検査の予定はいつも赤（検査の行でも、参加している人の行でも）
@@ -1203,7 +1204,7 @@ function openEvent(id, init) {
     const btn = $('#ev_save'); btn.disabled = true;
     try {
       const r = await post({ action: 'saveEvent', id: e ? e.id : '', base: e ? (e['更新日時'] || '') : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
-        members: holi ? [HOLI] : WORKER ? [] : priv ? [mine] : [...B.querySelectorAll('.mems:not(.facs) input:checked')].map(x => x.value), facs: holi || priv ? [] : [...B.querySelectorAll('.facs input:checked')].map(x => x.value), ...($('#ev_priv') ? { private: priv } : {}), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
+        members: holi ? [HOLI] : WORKER ? [] : priv ? [mine] : [...B.querySelectorAll('.mems:not(.facs) input:checked')].map(x => x.value), ...(FAC_ON ? { facs: holi || priv ? [] : [...B.querySelectorAll('.facs input:checked')].map(x => x.value) } : {}), ...($('#ev_priv') ? { private: priv } : {}), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
         linkOld: !e && init.auto ? init.date : '' }); // 薄い赤の札から開いたときの札の日付（ここで日付を変えたら、物件の検査日も合わせる）
       toast(r.siteDate ? `予定を保存しました（物件の${r.siteDate}日も合わせました）` : '予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
     } catch (err) { toast(err.message); btn.disabled = false; if (/ほかの人がこの予定を変えました/.test(err.message)) load(true); }
@@ -1719,7 +1720,7 @@ function openSettings() {
   $('#s_body').innerHTML = `<div class="sec"${myTabs().length < 2 ? ' style="display:none"' : ''}><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => myTabs().includes(x[0])).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
     (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
-    (ADMIN && !WORKER && !DATA.viewAs ? `<div class="sec"><h3>車・会議室</h3>${line('予定に付けられる車・会議室を足す・消す', 'st_fac', '開く')}</div>` : '') +
+    (FAC_ON && ADMIN && !WORKER && !DATA.viewAs ? `<div class="sec"><h3>車・会議室</h3>${line('予定に付けられる車・会議室を足す・消す', 'st_fac', '開く')}</div>` : '') +
     (!WORKER && !DATA.viewAs ? `<div class="sec"><h3>アカウント</h3>${line(ADMIN ? 'アカウントの追加・変更・削除、パスワードの再発行' : 'アカウントの追加（変更・削除・パスワードの再発行は、管理の印がある人だけ）', 'st_acc', '開く')}</div>` : '') +
     (WORKER ? '' : `<div class="sec"><h3>ほかのアプリ</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">点検管理（メンテナンス部）。別のアプリなので、ログインは向こうのものです</span><a class="btn sub" href="${MENTE_URL}" target="_blank" rel="noopener" style="text-decoration:none">開く</a></div></div>`) +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
