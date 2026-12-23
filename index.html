@@ -1084,6 +1084,8 @@ function openEvent(id, init) {
   if (e && e.mem.includes(HOLI)) return openHoli(); // 会社休日は設定の「会社休日」で見る・決める（予定の画面では扱わない。Yoko 12/22）
   const isHoli = false;
   const mine = myName(), can = !DATA.viewAs && (!e || evCan(e)) && !(e && isHoli && !holiOk());
+  // 変えられない予定でも、社内の人は参加者を足すことだけはできる（Yoko 12/23。外す・消す・中身を変えるのは不可）
+  const addOk = !!e && !can && !WORKER && !DATA.viewAs && !e['非公開'];
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
     : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: (init.members || [mine]).filter(n => n === INSP || (DATA.members || []).some(m => m.name === n)), place: '', memo: '', color: init.color || ECOL[0] };
@@ -1110,7 +1112,7 @@ function openEvent(id, init) {
     <div class="gps" id="ev_colnote" style="margin-bottom:8px;display:none">色：検査の予定は赤で表示されます</div>
     ${can ? `<div class="row" id="ev_btns" style="justify-content:space-between">${e ? '<button class="btn sub danger" id="ev_del" style="border:1px solid var(--red)">削除</button>' : '<span></span>'}<button class="btn" id="ev_save">保存</button></div>
     <div class="row" id="ev_inspask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">件名が検査のようですが、参加者の「検査」にチェックがありません。検査の行（赤）にも出しますか？</span><span><button class="btn" id="ev_inspyes" style="background:var(--red)">検査に入れて保存</button> <button class="btn sub" id="ev_inspno">このまま保存</button></span></div>
-    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は、管理の印があるアカウントだけが変えられます' : 'この予定は見るだけです（変えられるのは、作った人と参加者だけ）'}</div>`}
+    <div class="row" id="ev_delask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px"><span style="flex:1;min-width:200px">${e ? `「${esc(evWhen(e))} ${esc(evTitle(e))}」を<b>全員の予定から</b>消します${e.mem.filter(n => n !== HOLI).length > 1 ? `（参加者：${esc(e.mem.join('、'))}）` : ''}。${evMine(e) && e.mem.filter(n => n !== INSP).length > 1 ? '<br>自分だけ行かない場合は、消さずに上の「不参加」を押してください。' : ''}<br>` : ''}削除してもよろしいでしょうか？</span><span><button class="btn" id="ev_delyes" style="background:var(--red)">はい</button> <button class="btn sub" id="ev_delno">いいえ</button></span></div>` : `<div class="gps">${DATA.viewAs ? '見え方の表示中は変えられません' : isHoli ? '会社休日は、管理の印があるアカウントだけが変えられます' : addOk ? '中身を変える・消す・人を外すのは、作った人と参加者だけです。<b>参加者を足すことはできます</b>（足す人にチェックして「参加者を追加」）' : 'この予定は見るだけです（変えられるのは、作った人と参加者だけ）'}</div>${addOk ? '<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="ev_add">参加者を追加</button></div>' : ''}`}
     ${e ? `<div class="gps" style="margin-top:6px">作成 ${esc(e['作成者'])} ${esc(String(e['作成日時'] || '').slice(0, 16).replace('T', ' '))}${e['更新日時'] && e['更新日時'] !== e['作成日時'] ? `／更新 ${esc(e['更新者'])} ${esc(String(e['更新日時']).slice(0, 16).replace('T', ' '))}` : ''}</div>` : ''}</div>`;
   $('#sheet').classList.add('open');
   const B = $('#s_body'), tog = () => { const a = $('#ev_all').checked; $('#ev_t1').style.display = $('#ev_t2').style.display = a ? 'none' : ''; };
@@ -1140,7 +1142,17 @@ function openEvent(id, init) {
     e.ans = { ...e.ans }; if (b.dataset.a) e.ans[mine] = b.dataset.a; else delete e.ans[mine];
     B.querySelectorAll('.ans [data-a]').forEach(x => x.classList.toggle('on', x === b)); const h = B.querySelector('.ans h3'); if (h) h.textContent = '自分の回答';
   });
-  if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea,.sec:not(.ans) select').forEach(el => (el.disabled = true)); return; }
+  if (!can) { B.querySelectorAll('.sec:not(.ans) input,.sec:not(.ans) textarea,.sec:not(.ans) select').forEach(el => (el.disabled = true));
+    if (addOk) { // いま入っていない人のチェックだけ生かす（検査は足せない）
+      const free = people.filter(x => !x.checked); free.forEach(x => (x.disabled = false));
+      $('#ev_add').onclick = async () => {
+        const add = free.filter(x => x.checked).map(x => x.value); if (!add.length) { toast('足す人にチェックを付けてください'); return; }
+        $('#ev_add').disabled = true;
+        try { await post({ action: 'addEventMembers', id: e.id, members: add }); toast(`${add.join('、')} を参加者に足しました`); $('#sheet').classList.remove('open'); await load(true); }
+        catch (err) { toast(err.message); $('#ev_add').disabled = false; }
+      };
+    }
+    return; }
   const doSave = async (skipAsk) => {
     const holi = !!($('#ev_holi') && $('#ev_holi').checked);
     const all = holi || $('#ev_all').checked, d1 = $('#ev_d1').value, d2 = $('#ev_d2').value || d1, site = $('#ev_site').value.trim();
