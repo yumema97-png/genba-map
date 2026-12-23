@@ -612,6 +612,22 @@ begin
     if n = 0 then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
     return jsonb_build_object('ok', true);
 
+  -- 参加者を足すだけ（2026-12-23 Yoko）。作った人・参加者でなくても、社内のだれでもできる。足せるのは社内の人（staff）だけで、
+  -- いまの参加者を外す・日時や中身を変える・消すことはできない（それは saveEvent / deleteEvent の決まりのまま）。自分を足したときは「参加」にする
+  elsif p_action = 'addEventMembers' then
+    eid := nullif(_t(b, 'id'), '')::bigint;
+    select * into ev from events where id = eid;
+    if ev.id is null or (ev."非公開" and ev."作成者" <> u) then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
+    if ev."非公開" or ev."参加者" && array['会社休日'] then return jsonb_build_object('ok', false, 'error', 'この予定には参加者を足せません'); end if;
+    select coalesce(array_agg(distinct x), '{}') into mem
+      from jsonb_array_elements_text(case when jsonb_typeof(b -> 'members') = 'array' then b -> 'members' else '[]'::jsonb end) x
+      where not (x = any(ev."参加者")) and exists (select 1 from accounts where "名前" = x and "種別" = 'staff');
+    if cardinality(mem) = 0 then return jsonb_build_object('ok', false, 'error', '足す人を選んでください'); end if;
+    update events set "参加者" = "参加者" || mem, "更新者" = u, "更新日時" = _now(),
+      "回答" = "回答" || (case when u = any(mem) then jsonb_build_object(u, 'yes') else '{}'::jsonb end)
+    where id = eid;
+    return jsonb_build_object('ok', true, 'added', to_jsonb(mem));
+
   elsif p_action = 'answerEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint; v := _t(b, 'ans');
     if v not in ('yes', 'no', '') then return jsonb_build_object('ok', false, 'error', '回答が不正です'); end if;
