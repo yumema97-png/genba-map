@@ -212,15 +212,20 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .wwrap{overflow:auto}
 /* 日：1人の1日を時間軸で（KANNA の「日」と同じ形。Yoko 12/22） */
 .dwrap{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--panel)}
-.dhead{position:sticky;top:0;z-index:3;background:#f6f5f0;border-bottom:1px solid var(--line);padding:6px 8px 6px 56px;display:flex;flex-direction:column;gap:3px}
+.dhead{position:sticky;top:0;z-index:3;background:#f6f5f0;border-bottom:1px solid var(--line);padding:0 0 0 56px;display:flex}
+.dcell{flex:1;min-width:0;padding:6px 8px;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+.wk7 .dcell{padding:4px 3px;border-left:1px solid var(--line)}.wk7 .dcell.td{background:#2b2f36}.wk7 .dcell.td .dd,.wk7 .dcell.td .dd small{color:#fff}
+.wk7 .dhead .dd{font-size:12px;text-align:center}.wk7 .dhead .dd small{display:block;margin:0;font-size:10px}.wk7 .dhead .ec{font-size:11px;line-height:1.6;padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcols{display:flex}.dhl{position:relative;flex:none;width:56px;height:1344px}
 .dhead .dd{font-size:14px;font-weight:700}.dhead .dd small{font-weight:400;color:var(--muted);margin-left:6px}
 .dhead .dd.sun{color:#b3261e}.dhead .dd.sat{color:#2f6fd0}
 .dhead .ec{font-size:13px;line-height:1.8;padding:0 8px}
-.dgrid{position:relative;height:1344px;margin-left:56px;border-left:1px solid var(--line);cursor:pointer;background:repeating-linear-gradient(to bottom,transparent 0,transparent 55px,var(--line) 55px,var(--line) 56px)}
+.dgrid{position:relative;flex:1;min-width:0;height:1344px;border-left:1px solid var(--line);cursor:pointer;background:repeating-linear-gradient(to bottom,transparent 0,transparent 55px,var(--line) 55px,var(--line) 56px)}
 .dgrid.wsun{background-color:#fdf1f0}.dgrid.wsat{background-color:#eef4fc}
-.dgrid .hl{position:absolute;left:-56px;width:50px;text-align:right;font-size:11px;color:var(--muted);transform:translateY(-50%);pointer-events:none}
+.dhl .hl{position:absolute;left:0;width:50px;text-align:right;font-size:11px;color:var(--muted);transform:translateY(-50%);pointer-events:none}
 .dgrid .db{position:absolute;border-radius:6px;padding:2px 8px;font-size:13px;line-height:1.35;white-space:normal;overflow:hidden;box-sizing:border-box}
 .dgrid .db small{display:block;font-size:11px;opacity:.9}
+.wk7 .dgrid .db{padding:1px 3px;font-size:11px;line-height:1.25;border-radius:4px}.wk7 .dgrid .db small{font-size:10px}.wk7 .dgrid .now{left:0}.wk7 .dgrid .now::before{display:none}
 .dgrid .now{position:absolute;left:-6px;right:0;height:0;border-top:2px solid #e02020;z-index:2;pointer-events:none}
 .dgrid .now::before{content:'';position:absolute;left:0;top:-6px;border:5px solid transparent;border-left-color:#e02020}
 .wt{border-collapse:collapse;width:100%;min-width:760px;table-layout:fixed}
@@ -710,6 +715,8 @@ function buildComp() {
 }
 const holName = d => holidays(+d.slice(0, 4))[d] || COMP[d] || '';
 const myName = () => (DATA && (DATA.viewAs || DATA.me)) || '';
+const calWide = () => innerWidth >= 900; // 時間軸の表示：PC は1週間（「週」）、スマホは1日（「日」）
+let dayKey = '', dayToday = false;
 let calView = store.get('calview') === 'day' ? 'day' : 'mpeople', calDay = ymdOf(new Date()), calWho = ''; // day＝日（1人の1日を時間軸で。calWho＝だれの分か）／mpeople＝月（人別）。「月」のカレンダーは 12/22 にやめた（Yoko。下の month の枝は使っていない）。 // month＝月のカレンダー／mpeople＝月（人別）。週（人別）は月（人別）で足りるのでやめた（Yoko 12/22。端末に week が残っていたら月（人別）で開く）
 const calMine = false, calSites = true; // 「自分だけ」「検査」の切り替えはやめた（Yoko 12/23）。全員の予定と検査の行をいつも出す
 // 月（人別）に並べる順番。「表示する人」で並べ替えた順（端末ごと）。並べ替えていなければ自分が一番上
@@ -787,27 +794,37 @@ function renderCal() {
   let body = '', ttl = '';
   const DH = 56; // 日：1時間の高さ
   if (calView === 'day') {
-    const d = calDay, whos = [INSP, ...calNames()];
-    calWho = whos.includes(mine) ? mine : INSP; // 日は自分の分だけ見る（人は選ばない。Yoko 12/22）。管理用のアカウントは参加者になれないので「検査」の分を出す
-    const who = calWho, isI = who === INSP, hn = holName(d), wd = dateOf(d).getDay();
-    ttl = `${d.slice(0, 4) !== today.slice(0, 4) ? +d.slice(0, 4) + '/' : ''}${+d.slice(5, 7)}/${+d.slice(8, 10)}（${WD[wd]}）`;
-    const its = dayItems(d, who), sd = isI ? sds.filter(x => x.d1 === d) : [];
-    const allday = its.filter(e => !e.t1), timed = its.filter(e => e.t1);
-    // 時刻のある予定を上から並べ、重なるものは横に分ける
+    // PC は1週間ぶんを横に並べる（Yoko 12/23：日を左右に縮めて1画面に。名前は「週」）。スマホは幅が足りないので1日ずつ（名前は「日」）
+    const whos = [INSP, ...calNames()], wide = calWide();
+    calWho = whos.includes(mine) ? mine : INSP; // 自分の分だけ見る（人は選ばない。Yoko 12/22）。管理用のアカウントは参加者になれないので「検査」の分を出す
+    const who = calWho, isI = who === INSP;
+    const days = wide ? Array.from({ length: 7 }, (_, k) => addDays(weekStart(calDay), k)) : [calDay];
+    const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`, yp = d => d.slice(0, 4) !== today.slice(0, 4) ? +d.slice(0, 4) + '/' : '';
+    ttl = wide ? `${yp(days[0])}${md(days[0])}〜${md(days[6])}` : `${yp(calDay)}${md(calDay)}（${WD[dateOf(calDay).getDay()]}）`;
+    dayKey = 'day:' + days[0] + ':' + who + ':' + days.length; dayToday = days.includes(today);
     const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-    const bl = timed.map(e => { const a = e.d1 < d ? 0 : mins(e.t1); let z = e.d2 > d ? 1440 : mins(e.t2); if (z <= a) z = a + 30; return { e, a, z: Math.min(1440, Math.max(z, a + 30)) }; })
-      .concat(sd.filter(x => x.t1).map(x => ({ x, a: mins(x.t1), z: Math.min(1440, mins(x.t1) + 60) }))).sort((p, q) => p.a - q.a || q.z - p.z);
-    const lanes = []; let grp = [], gEnd = -1; const flush = () => { grp.forEach(b => (b.n = Math.max(...grp.map(g => g.l)) + 1)); grp = []; };
-    bl.forEach(b => { if (b.a >= gEnd) { flush(); lanes.length = 0; } let l = lanes.findIndex(z => z <= b.a); if (l < 0) l = lanes.length; lanes[l] = b.z; b.l = l; grp.push(b); gEnd = Math.max(gEnd, b.z); }); flush();
-    const blk = b => { const st = `top:${b.a / 60 * DH}px;height:${Math.max(22, (b.z - b.a) / 60 * DH - 2)}px;left:calc(${b.l / b.n * 100}% + 3px);width:calc(${100 / b.n}% - 6px)`;
-      if (b.x) return `<div class="ec sd db" data-site="${esc(b.x.site)}" data-d="${b.x.d1}" data-t="${b.x.t1}" data-k="${b.x.lb}" style="${st}">${esc(b.x.label)}<small>${b.x.t1}　まだ予定に入っていません</small></div>`;
-      const e = b.e, s2 = evState(e, who);
-      return `<div class="ec db${s2 === 'no' ? ' no' : ''}${s2 === '' ? ' pend' : ''}" data-ev="${e.id}" style="--c:${esc(evColor(e))};${st}">${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}<small>${e.d1 === d ? e.t1 : ''}〜${e.d2 === d ? e.t2 : ''}${e.mem.length > 1 ? '　' + esc(e.mem.filter(n => n !== who).join('、')) : ''}</small></div>`; };
-    const nowM = d === today ? new Date().getHours() * 60 + new Date().getMinutes() : -1;
-    body = `<div class="dwrap"><div class="dhead"><div class="dd${wd === 0 || hn ? ' sun' : wd === 6 ? ' sat' : ''}">${isI ? '検査の予定' : '自分の予定'}<small>${hn ? esc(hn) + '　' : ''}${allday.length + sd.filter(x => !x.t1).length ? '終日：' : ''}</small></div>` +
-      allday.map(e => evChip(e, d, who)).join('') + sd.filter(x => !x.t1).map(x => evChip(x, d)).join('') + '</div>' +
-      `<div class="dgrid${wk(d)}" data-d="${d}">${Array.from({ length: 23 }, (_, i) => `<span class="hl" style="top:${(i + 1) * DH}px">${i + 1}:00</span>`).join('')}` +
-      bl.map(blk).join('') + (nowM >= 0 ? `<div class="now" style="top:${nowM / 60 * DH}px"></div>` : '') + '</div></div>';
+    const col = d => {
+      const hn = holName(d), wd = dateOf(d).getDay();
+      const its = dayItems(d, who), sd = isI ? sds.filter(x => x.d1 === d) : [];
+      const allday = its.filter(e => !e.t1), timed = its.filter(e => e.t1);
+      // 時刻のある予定を上から並べ、重なるものは横に分ける
+      const bl = timed.map(e => { const a = e.d1 < d ? 0 : mins(e.t1); let z = e.d2 > d ? 1440 : mins(e.t2); if (z <= a) z = a + 30; return { e, a, z: Math.min(1440, Math.max(z, a + 30)) }; })
+        .concat(sd.filter(x => x.t1).map(x => ({ x, a: mins(x.t1), z: Math.min(1440, mins(x.t1) + 60) }))).sort((p, q) => p.a - q.a || q.z - p.z);
+      const lanes = []; let grp = [], gEnd = -1; const flush = () => { grp.forEach(b => (b.n = Math.max(...grp.map(g => g.l)) + 1)); grp = []; };
+      bl.forEach(b => { if (b.a >= gEnd) { flush(); lanes.length = 0; } let l = lanes.findIndex(z => z <= b.a); if (l < 0) l = lanes.length; lanes[l] = b.z; b.l = l; grp.push(b); gEnd = Math.max(gEnd, b.z); }); flush();
+      const blk = b => { const st = `top:${b.a / 60 * DH}px;height:${Math.max(22, (b.z - b.a) / 60 * DH - 2)}px;left:calc(${b.l / b.n * 100}% + ${wide ? 1 : 3}px);width:calc(${100 / b.n}% - ${wide ? 2 : 6}px)`;
+        if (b.x) return `<div class="ec sd db" data-site="${esc(b.x.site)}" data-d="${b.x.d1}" data-t="${b.x.t1}" data-k="${b.x.lb}" style="${st}">${esc(b.x.label)}<small>${b.x.t1}　まだ予定に入っていません</small></div>`;
+        const e = b.e, s2 = evState(e, who);
+        return `<div class="ec db${s2 === 'no' ? ' no' : ''}${s2 === '' ? ' pend' : ''}" data-ev="${e.id}" title="${esc(evTitle(e))}" style="--c:${esc(evColor(e))};${st}">${esc(evTitle(e))}${e['件名'] && e['現場名'] && !e['件名'].includes(e['現場名']) ? ' ' + esc(siteLabel(e['現場名'])) : ''}<small>${e.d1 === d ? e.t1 : ''}〜${e.d2 === d ? e.t2 : ''}${e.mem.length > 1 ? '　' + esc(e.mem.filter(n => n !== who).join('、')) : ''}</small></div>`; };
+      const nowM = d === today ? new Date().getHours() * 60 + new Date().getMinutes() : -1;
+      const cls = wd === 0 || hn ? ' sun' : wd === 6 ? ' sat' : '';
+      return { head: `<div class="dcell${d === today ? ' td' : ''}" data-hd="${d}"><div class="dd${cls}">${wide ? `${md(d)}（${WD[wd]}）` : isI ? '検査の予定' : '自分の予定'}<small>${hn ? esc(hn) + '　' : ''}${!wide && allday.length + sd.filter(x => !x.t1).length ? '終日：' : ''}</small></div>` +
+          allday.map(e => evChip(e, d, who)).join('') + sd.filter(x => !x.t1).map(x => evChip(x, d)).join('') + '</div>',
+        grid: `<div class="dgrid${wk(d)}" data-d="${d}">` + bl.map(blk).join('') + (nowM >= 0 ? `<div class="now" style="top:${nowM / 60 * DH}px"></div>` : '') + '</div>' };
+    };
+    const cols = days.map(col);
+    body = `<div class="dwrap${wide ? ' wk7' : ''}"><div class="dhead">${cols.map(c => c.head).join('')}</div>` +
+      `<div class="dcols"><div class="dhl">${Array.from({ length: 23 }, (_, k) => `<span class="hl" style="top:${(k + 1) * DH}px">${k + 1}:00</span>`).join('')}</div>${cols.map(c => c.grid).join('')}</div></div>`;
   } else if (calView === 'month') {
     const first = calDay.slice(0, 8) + '01', mon = calDay.slice(0, 7), max = innerWidth < 700 ? 3 : 4;
     ttl = `${+mon.slice(0, 4)}年${+mon.slice(5, 7)}月`;
@@ -844,11 +861,11 @@ function renderCal() {
       (hits.length > calQLimit ? `<button class="btn sub hmore" id="c_qmore">もっと見る（残り${hits.length - calQLimit}件）</button>` : '');
   }
   const keepQ = document.activeElement && document.activeElement.id === 'c_q';
-  const oldD = $('#calpage').querySelector('.dwrap'), keepY = oldD && oldD.clientHeight && calScKey === 'day:' + calDay + ':' + calWho ? oldD.scrollTop : -1;
-  const scKey = calView === 'day' ? 'day:' + calDay + ':' + calWho : calView + ':' + calDay.slice(0, 7), scNew = scKey !== calScKey, oldW = $('#calpage').querySelector('.wwrap'), keepX = oldW && scKey === calScKey ? oldW.scrollLeft : 0;
+  const oldD = $('#calpage').querySelector('.dwrap'), keepY = oldD && oldD.clientHeight && calScKey === dayKey ? oldD.scrollTop : -1;
+  const scKey = calView === 'day' ? dayKey : calView + ':' + calDay.slice(0, 7), scNew = scKey !== calScKey, oldW = $('#calpage').querySelector('.wwrap'), keepX = oldW && scKey === calScKey ? oldW.scrollLeft : 0;
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
-    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="1人の1日を時間で見る">日</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
+    `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="自分の予定を時間で見る">${calWide() ? '週' : '日'}</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
     (calView === 'mpeople' ? `<select id="c_grp" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="並べる人を切り替える"><option value="">自分の並び</option><option value="all"${calGrpNow() === 'all' ? ' selected' : ''}>全員</option>${deptList().map(d => `<option value="d:${esc(d)}"${calGrpNow() === 'd:' + d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>` : '') +
     `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
@@ -857,14 +874,15 @@ function renderCal() {
   if (keepX && pg.querySelector('.wwrap')) pg.querySelector('.wwrap').scrollLeft = keepX;
   // 日：同じ日・同じ人を描き直したときは見ていた位置を保つ。開いたとき・日や人を変えたときは、今日なら今の2時間前、ほかの日は7時から見せる
   const dw = pg.querySelector('.dwrap');
-  if (dw) dw.scrollTop = keepY >= 0 ? keepY : Math.max(0, (calDay === today ? new Date().getHours() - 2 : 7) * DH);
+  if (dw) dw.scrollTop = keepY >= 0 ? keepY : Math.max(0, (dayToday ? new Date().getHours() - 2 : 7) * DH);
   pg.querySelectorAll('.dwrap .ec').forEach(ch => ch.onclick = ev => { ev.stopPropagation(); if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openInsp(ch.dataset); });
-  const dg = pg.querySelector('.dgrid');
-  if (dg) dg.onclick = ev => { // 空いている所を押すと、その時刻（30分単位）・その人で新しい予定
+  pg.querySelectorAll('.dwrap .dcell[data-hd]').forEach(c => c.onclick = () => { if (justClosed()) return; const d = c.dataset.hd; openEvent(null, calWho === INSP ? { date: d, members: [INSP], color: INSP_COL } : { date: d, members: [calWho] }); }); // 上の帯（日付）を押すと、その日の終日の予定
+  pg.querySelectorAll('.dgrid').forEach(dg => dg.onclick = ev => { // 空いている所を押すと、その時刻（30分単位）・その人で新しい予定
     if (ev.target.closest('.ec') || justClosed()) return;
     const m = Math.max(0, Math.min(1410, Math.floor((ev.clientY - dg.getBoundingClientRect().top) / DH * 2) * 30)), t1 = `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
-    openEvent(null, calWho === INSP ? { date: calDay, t1, members: [INSP], color: INSP_COL } : { date: calDay, t1, members: [calWho] });
-  };
+    const d = dg.dataset.d;
+    openEvent(null, calWho === INSP ? { date: d, t1, members: [INSP], color: INSP_COL } : { date: d, t1, members: [calWho] });
+  });
   // 月（人別）を開いたとき・月を送ったとき：今月なら今日の列が左に来るように寄せる
   if (calView === 'mpeople' && scNew && !calQ) { const th = pg.querySelector(`.wt th[data-hd="${today}"]`), w = pg.querySelector('.wwrap'); if (th && w) w.scrollLeft = Math.max(0, th.offsetLeft - 68 - 92); }
   $('#c_prev').onclick = () => calStep(-1); $('#c_next').onclick = () => calStep(1);
@@ -913,7 +931,7 @@ function renderCal() {
 }
 // 前後の月へ（日の表示では前後の日へ）
 function calStep(n) {
-  if (calView === 'day') { calDay = addDays(calDay, n); renderCal(); return; }
+  if (calView === 'day') { calDay = addDays(calDay, n * (calWide() ? 7 : 1)); renderCal(); return; }
   const d = dateOf(calDay.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); calDay = ymdOf(d);
   renderCal();
 }
