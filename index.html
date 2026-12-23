@@ -183,6 +183,7 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .tabs .bdg{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:#d64541;color:#fff;font-size:10px;font-style:normal;text-align:center;margin-left:4px;padding:0 4px;font-weight:700}
 .cbar{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .cbar b{font-size:15px;margin:0 6px}
+.wt tr.facrow th.nm{color:#5b6472;font-size:11px;white-space:normal;line-height:1.2}.wt tr.facrow:first-of-type th,.wt tr.facrow:first-of-type td{border-top:2px solid var(--line)}
 /* 予定の上の帯：PC は1行（＋予定は右端）。スマホは2行（1行目＝月送りと＋予定、2行目＝切り替えと虫めがね。検索欄は虫めがねを押したときだけ3行目に出す。Yoko 12/24） */
 .cbar #c_q{flex:1;min-width:150px;max-width:280px;padding:4px 8px}
 .cbar #c_add{order:9;margin-left:auto}.cbar .cbr,.cbar #c_qb{display:none}
@@ -765,8 +766,10 @@ const calPref = k => { const c = DATA && DATA.prefs && DATA.prefs.cal; return c 
 const calW0 = () => { const w = calPref('w0'); return w === 0 || w === 1 ? w : (store.get('calw0') === '0' ? 0 : 1); }; // 週の始まり（1＝月曜）
 function evList() {
   return ((DATA && DATA.events) || []).map(e => ({ ...e, d1: dPart(e['開始']), d2: dPart(e['終了']),
-    t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {} }));
+    t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {}, fac: e['設備'] || [] }));
 }
+// 設備（車・会議室。2026-12-24 Yoko）：予定に「使うもの」として付ける。nodup＝同じ時間に2つの予定では使えない（サーバーが保存のときに止める）
+const facList = () => (DATA && DATA.facilities) || [];
 const siteLabel = n => { const s = (DATA.sitesX || []).find(x => x['現場名'] === n); return s ? (s.alias || n) : n; };
 const evTitle = e => (e['非公開'] ? '🔒' : '') + (e['件名'] || siteLabel(e['現場名']) || '（件名なし）'); // 🔒＝非公開（作った本人にしか返ってこない）
 const INSP_COL = '#d64541'; // 検査の予定はいつも赤（検査の行でも、参加している人の行でも）
@@ -876,6 +879,7 @@ function renderCal() {
     body = `<div class="wwrap"><table class="wt${mp ? ' mp' : ''}"${mp ? ` style="min-width:${68 + days.length * 92}px"` : ''}><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === today ? 'td' : dcls(d).trim()}" data-hd="${d}" style="cursor:pointer" title="${esc(holName(d))}">${mp ? '' : +d.slice(5, 7) + '/'}${+d.slice(8, 10)}（${WD[dateOf(d).getDay()]}）${holName(d) ? `<div style="font-size:10px;font-weight:400">${esc(holName(d))}</div>` : ''}</th>`).join('')}</tr></thead><tbody>` +
       (showInsp ? `<tr><th class="nm" style="color:#b3261e">${INSP}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${INSP}">${dayItems(d, INSP).map(e => evChip(e, d, INSP)).join('')}${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
       names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d, n)).join('')}</td>`).join('')}</tr>`).join('') +
+      (grp === '' || grp === 'all' ? facList().map(f => `<tr class="facrow"><th class="nm" title="${f.nodup ? '同じ時間に重ねて入れられません' : ''}">${esc(f.name)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-f="${esc(f.name)}">${evs.filter(e => e.d1 <= d && d <= e.d2 && e.fac.includes(f.name)).sort(byT).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>`).join('') : '') +
       `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（右上の「⚙設定」→ 予定の表示 で選んでください）</div>'}`;
   }
   if (calQ) {
@@ -947,6 +951,7 @@ function renderCal() {
     const ch = ev.target.closest('.ec');
     if (ch) { if (ch.dataset.ev) openEvent(+ch.dataset.ev); else openInsp(ch.dataset); return; }
     if (justClosed()) return; // パネルを閉じるための一押しだった（空きマスで新しい予定を開かない）
+    if (c.dataset.f) { openEvent(null, { date: c.dataset.d, facs: [c.dataset.f] }); return; } // 車・会議室の行：それを使う予定として始める
     if (c.dataset.m === INSP) { openEvent(null, { date: c.dataset.d, members: [INSP, mine], color: INSP_COL }); return; } // 検査の行：検査＋自分で始める
     openEvent(null, { date: c.dataset.d, members: c.dataset.m ? [c.dataset.m] : null });
   });
@@ -1034,7 +1039,7 @@ function openDay(d, who) { // who を渡すと、その人の分だけ（スマ�
   $('#s_title').innerHTML = `${fmtD(d)}の予定${who ? `（${esc(who)}）` : ''}<small>${its.length}件${sds.length ? `／検査日 ${sds.length}件` : ''}</small>`;
   $('#s_body').innerHTML = `<div class="sec">${its.map(e => `<div class="dayev${e.ans[myName()] === 'no' ? ' no' : ''}" data-ev="${e.id}" style="--c:${esc(evColor(e))};margin-bottom:8px"><b>${esc(evTitle(e))}</b>${evPending(e) ? ' <span class="tag" style="background:#fde8e7;color:#b3261e">回答待ち</span>' : ''}` +
     `<small>${e.t1 ? `${e.d1 === d ? e.t1 : ''}〜${e.d2 === d ? e.t2 : ''}` : '終日'}${e.d1 !== e.d2 ? `（${fmtD(e.d1)}〜${fmtD(e.d2)}）` : ''}　${esc(e.mem.join('、'))}</small>` +
-    `${e['現場名'] && e['件名'] ? `<small>物件：${esc(siteLabel(e['現場名']))}</small>` : ''}${e['場所'] ? `<small>場所：${esc(e['場所'])}</small>` : ''}${e['メモ'] ? `<small style="white-space:pre-wrap">${esc(e['メモ'])}</small>` : ''}</div>`).join('') || '<div class="gps">予定はありません</div>'}` +
+    `${e['現場名'] && e['件名'] ? `<small>物件：${esc(siteLabel(e['現場名']))}</small>` : ''}${e['場所'] ? `<small>場所：${esc(e['場所'])}</small>` : ''}${e.fac.length ? `<small>使うもの：${esc(e.fac.join('、'))}</small>` : ''}${e['メモ'] ? `<small style="white-space:pre-wrap">${esc(e['メモ'])}</small>` : ''}</div>`).join('') || '<div class="gps">予定はありません</div>'}` +
     sds.map(x => `<div class="dayev" data-site="${esc(x.site)}" data-d="${x.d1}" data-t="${x.t1}" data-k="${x.lb}" style="--c:#d64541;margin-bottom:8px"><b>${esc(x.label)}</b><small>${x.t1 || '時刻なし'}　物件の検査日（押すと担当者を入れられます）</small></div>`).join('') +
     `<div class="row" style="justify-content:flex-end"><button class="btn" id="d_add">＋この日に予定を入れる</button></div></div>`;
   $('#sheet').classList.add('open');
@@ -1137,6 +1142,7 @@ function openEvent(id, init) {
     <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><select class="tsel" id="ev_t2">${timeOpts(v.t2 || '17:00')}</select></div>
     <div id="ev_norm2"><div class="gps" style="margin-bottom:3px;display:flex;gap:12px;align-items:center">参加者${e ? '（✓参加 ✕不参加）' : ''}${WORKER ? '' : '<label style="color:var(--fg);font-size:13px"><input type="checkbox" id="ev_everyone"> 全員</label>'}</div>
     ${WORKER ? `<div style="margin-bottom:8px">${v.mem.map(n => esc(n) + mark(n)).join('、')}</div>` : `<div class="mems">${names.map(n => `<label><input type="checkbox" value="${esc(n)}"${v.mem.includes(n) ? ' checked' : ''}>${esc(n)}${mark(n)}</label>`).join('')}</div>`}
+    ${WORKER || !(facList().length || (e && e.fac.length)) ? '' : `<div class="gps" style="margin-bottom:3px">使うもの（車・会議室）</div><div class="mems facs">${[...new Set([...facList().map(f => f.name), ...(e ? e.fac : [])])].map(n => `<label><input type="checkbox" value="${esc(n)}"${(e ? e.fac : init.facs || []).includes(n) ? ' checked' : ''}>${esc(n)}</label>`).join('')}</div>`}
     </div><label class="fl2">場所<input class="f" id="ev_place" maxlength="200" value="${esc(v.place)}"></label>
     <label class="fl2">メモ<textarea id="ev_memo" maxlength="2000" rows="3">${esc(v.memo)}</textarea></label>
     <div id="ev_colwrap"><div class="gps" style="margin-bottom:3px">色</div><div class="cols">${ECOL.map(c => `<span data-c="${c}" class="${c === (ECOL.includes(v.color) ? v.color : ECOL[0]) ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div></div>
@@ -1155,11 +1161,11 @@ function openEvent(id, init) {
   $('#ev_t1').onchange = () => { const a = $('#ev_t1').value, z = $('#ev_t2').value; if (a && $('#ev_d2').value === $('#ev_d1').value && (!z || z <= a)) { const nv = `${p2(Math.min(23, +a.slice(0, 2) + 1))}:${+a.slice(0, 2) >= 23 ? '59' : a.slice(3, 5)}`; $('#ev_t2').innerHTML = timeOpts(nv); } };
   B.querySelectorAll('.cols span').forEach(x => x.onclick = () => { if (!can) return; B.querySelectorAll('.cols span').forEach(y => y.classList.toggle('on', y === x)); });
   // 「検査」にチェックがあるときは色を選ばせない（いつも赤）
-  const inspBox = [...B.querySelectorAll('.mems input')].find(x => x.value === INSP);
+  const inspBox = [...B.querySelectorAll('.mems:not(.facs) input')].find(x => x.value === INSP);
   const colTog = () => { const on = inspBox ? inspBox.checked : v.mem.includes(INSP); $('#ev_colwrap').style.display = on ? 'none' : ''; $('#ev_colnote').style.display = on ? '' : 'none'; };
   colTog(); if (inspBox) inspBox.onchange = colTog;
   // 「全員」：人のチェックをまとめて付ける・外す（「検査」は別。全員そろっていれば自動でチェックが付く）
-  const people = [...B.querySelectorAll('.mems input')].filter(x => x.value !== INSP), evAll = $('#ev_everyone');
+  const people = [...B.querySelectorAll('.mems:not(.facs) input')].filter(x => x.value !== INSP), evAll = $('#ev_everyone');
   if (evAll) { const sync = () => { evAll.checked = people.length > 0 && people.every(x => x.checked); }; sync();
     evAll.onchange = () => people.forEach(x => { if (!x.disabled) x.checked = evAll.checked; }); people.forEach(x => (x.onchange = sync)); }
   // 会社の休日にするとき：終日・参加者・色は要らないので隠す
@@ -1197,7 +1203,7 @@ function openEvent(id, init) {
     const btn = $('#ev_save'); btn.disabled = true;
     try {
       const r = await post({ action: 'saveEvent', id: e ? e.id : '', base: e ? (e['更新日時'] || '') : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
-        members: holi ? [HOLI] : WORKER ? [] : priv ? [mine] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), ...($('#ev_priv') ? { private: priv } : {}), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
+        members: holi ? [HOLI] : WORKER ? [] : priv ? [mine] : [...B.querySelectorAll('.mems:not(.facs) input:checked')].map(x => x.value), facs: holi || priv ? [] : [...B.querySelectorAll('.facs input:checked')].map(x => x.value), ...($('#ev_priv') ? { private: priv } : {}), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
         linkOld: !e && init.auto ? init.date : '' }); // 薄い赤の札から開いたときの札の日付（ここで日付を変えたら、物件の検査日も合わせる）
       toast(r.siteDate ? `予定を保存しました（物件の${r.siteDate}日も合わせました）` : '予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
     } catch (err) { toast(err.message); btn.disabled = false; if (/ほかの人がこの予定を変えました/.test(err.message)) load(true); }
@@ -1691,6 +1697,21 @@ async function openAdmin(shown) {
   };
 }
 // ⚙設定：めったに変えないものをまとめる（Yoko 12/23）。予定の表示（並べる人・順番・週の始まり）、アカウントの管理（管理用だけ）、ログアウト
+// 車・会議室を決める画面（設定 → 車・会議室。管理の印がある人だけ）。消すと、予定に付いていた分も外れる
+function openFacs() {
+  flushFlags(); cancelPick(); curSite = null;
+  $('#s_title').innerHTML = '車・会議室<small>予定の「使うもの」に出ます</small>';
+  $('#s_body').innerHTML = `<div class="sec"><h3>登録してあるもの</h3>${facList().map(f => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:150px"><b>${esc(f.name)}</b></span><label style="color:var(--fg);font-size:13px"><input type="checkbox" data-nd="${esc(f.name)}"${f.nodup ? ' checked' : ''}> 重ねて入れない</label>` +
+      `<span class="hb"><button class="btn sub danger" data-del="${esc(f.name)}" style="border:1px solid var(--red)">削除</button></span><span class="hq" style="display:none">削除してもよろしいでしょうか？ <button class="btn" data-yes="${esc(f.name)}" style="background:var(--red)">はい</button> <button class="btn sub" data-no="1">いいえ</button></span></div>`).join('') || '<div class="gps">まだありません</div>'}</div>` +
+    `<div class="sec"><h3>足す</h3><label class="fl2">名前<input class="f" id="fc_n" maxlength="20" placeholder="例：2号車／第2会議室"></label><div class="row" style="justify-content:space-between"><label style="color:var(--fg);font-size:13px"><input type="checkbox" id="fc_nd" checked> 同じ時間に重ねて入れない</label><button class="btn" id="fc_add">足す</button></div></div>`;
+  $('#sheet').classList.add('open');
+  const B = $('#s_body'), go = async (b, msg) => { try { await post({ action: 'saveFacility', ...b }); toast(msg); await load(true); openFacs(); } catch (err) { toast(err.message); } };
+  B.querySelectorAll('[data-nd]').forEach(x => x.onchange = () => go({ name: x.dataset.nd, nodup: x.checked }, '変えました'));
+  B.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { const r = x.closest('.row'); r.querySelector('.hb').style.display = 'none'; r.querySelector('.hq').style.display = ''; });
+  B.querySelectorAll('[data-no]').forEach(x => x.onclick = () => { const r = x.closest('.row'); r.querySelector('.hb').style.display = ''; r.querySelector('.hq').style.display = 'none'; });
+  B.querySelectorAll('[data-yes]').forEach(x => x.onclick = () => go({ name: x.dataset.yes, del: true }, '消しました'));
+  $('#fc_add').onclick = () => { const n = $('#fc_n').value.trim(); if (!n) { toast('名前を入れてください'); return; } go({ name: n, nodup: $('#fc_nd').checked }, '足しました'); };
+}
 function openSettings() {
   flushFlags(); cancelPick(); curSite = null;
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
@@ -1698,6 +1719,7 @@ function openSettings() {
   $('#s_body').innerHTML = `<div class="sec"${myTabs().length < 2 ? ' style="display:none"' : ''}><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => myTabs().includes(x[0])).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
     (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
+    (ADMIN && !WORKER && !DATA.viewAs ? `<div class="sec"><h3>車・会議室</h3>${line('予定に付けられる車・会議室を足す・消す', 'st_fac', '開く')}</div>` : '') +
     (!WORKER && !DATA.viewAs ? `<div class="sec"><h3>アカウント</h3>${line(ADMIN ? 'アカウントの追加・変更・削除、パスワードの再発行' : 'アカウントの追加（変更・削除・パスワードの再発行は、管理の印がある人だけ）', 'st_acc', '開く')}</div>` : '') +
     (WORKER ? '' : `<div class="sec"><h3>ほかのアプリ</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">点検管理（メンテナンス部）。別のアプリなので、ログインは向こうのものです</span><a class="btn sub" href="${MENTE_URL}" target="_blank" rel="noopener" style="text-decoration:none">開く</a></div></div>`) +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
@@ -1707,6 +1729,7 @@ function openSettings() {
     `<div class="sec"><h3>ログイン</h3>${line('👤 <b>' + esc(store.get('user') || '') + '</b> でログイン中' + (DATA && DATA.viewAs ? `（いまは「${esc(DATA.viewAs)}」の見え方を表示中）` : ''), 'st_out', 'ログアウト')}</div>`;
   $('#sheet').classList.add('open');
   // 最初に開く画面：選んだらすぐ覚える（端末にも控える。外注はサーバーに設定を持てないので端末だけ）
+  if ($('#st_fac')) $('#st_fac').onclick = openFacs;
   $('#st_start').onchange = () => {
     const v = $('#st_start').value; store.set('start', v); sheetDirty = false;
     const nm = START_TABS.find(x => x[0] === v)[1];
