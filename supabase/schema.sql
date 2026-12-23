@@ -83,6 +83,11 @@ create index if not exists events_start on events ("開始");
 -- 非公開（2026-12-23〜 Yoko）。true の予定は作った本人にしか返さない（load で外す）。参加者は本人だけ
 alter table events add column if not exists "非公開" boolean not null default false;
 alter table events enable row level security;
+-- 設備（車・会議室。2026-12-24〜 Yoko）。予定に「使うもの」として付ける。重複不可＝同じ時間に2つの予定では使えない
+create table if not exists facilities ("名前" text primary key, "重複不可" boolean not null default true, "並び" int not null default 0);
+alter table facilities enable row level security;
+alter table events add column if not exists "設備" text[] not null default '{}';
+insert into facilities select * from (values ('ハイエース', false, 1), ('総務軽自動車', true, 2), ('会議室', true, 3)) v where not exists (select 1 from facilities);
 
 alter table cfg enable row level security;
 alter table accounts enable row level security;
@@ -227,6 +232,7 @@ begin
     'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別", 'dept', "部署")
                  order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" = 'staff')
                else '[]'::jsonb end,
+    'facilities', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'nodup', "重複不可") order by "並び", "名前"), '[]') from facilities) else '[]'::jsonb end,
     'prefs', coalesce((select "設定" from accounts where "名前" = (a ->> 'name')), '{}'::jsonb), -- その人の画面の設定（見え方の表示中は、見ている相手の設定）
     'users', jsonb_build_array(a ->> 'name'),
     'radius', coalesce(nullif(cfgv('radius'), '')::int, 300),
@@ -317,7 +323,7 @@ declare
   ev events%rowtype; mem text[]; t1 timestamp; t2 timestamp; eid bigint; moved boolean;
   adm boolean := coalesce((a ->> 'admin')::boolean, false); is_new boolean; f_admin boolean; f_money boolean; npw text;
   o1 timestamp; o2 timestamp; n1 timestamp; n2 timestamp; old_d date; cur_ts timestamp; tgt timestamp; alld boolean;
-  priv boolean; dept text;
+  priv boolean; dept text; fac text[]; ov events%rowtype; s1 timestamp; e1 timestamp;
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
@@ -567,10 +573,34 @@ begin
       if exists (select 1 from accounts where "名前" = u and "種別" = 'staff') then mem := array[u];
       else return jsonb_build_object('ok', false, 'error', '参加者を1人以上選んでください'); end if;
     end if;
+    -- 設備（車・会議室）：facs を送らない古い画面・ドラッグでは今のまま。非公開・会社休日には付けない。
+    -- 「重複不可」の設備は、ほかの予定と時間が重なったら止める（終日の予定はその日まるごと）
+    if b ? 'facs' then
+      select coalesce(array_agg(distinct x), '{}') into fac
+        from jsonb_array_elements_text(case when jsonb_typeof(b -> 'facs') = 'array' then b -> 'facs' else '[]'::jsonb end) x
+        where exists (select 1 from facilities where "名前" = x);
+    else fac := coalesce(ev."設備", '{}'); end if;
+    if priv or mem && array['会社休日'] then fac := '{}'; end if;
+    alld := coalesce((b ->> 'allday')::boolean, false);
+    s1 := case when alld then t1::date::timestamp else t1 end;
+    e1 := case when alld then t2::date + interval '1 day' else greatest(t2, t1 + interval '1 minute') end;
+    foreach k in array fac loop
+      if (select "重複不可" from facilities where "名前" = k) then
+        select * into ov from events o where o.id is distinct from eid and k = any(o."設備")
+          and (case when o."終日" then o."開始"::date::timestamp else o."開始" end) < e1
+          and (case when o."終日" then o."終了"::date + interval '1 day' else greatest(o."終了", o."開始" + interval '1 minute') end) > s1
+          order by o."開始" limit 1;
+        if ov.id is not null then
+          return jsonb_build_object('ok', false, 'error', k || ' はその時間、もう使う予定が入っています（' || to_char(ov."開始", 'FMMM/FMDD')
+            || (case when ov."終日" then ' 終日' else to_char(ov."開始", ' HH24:MI') || '〜' || to_char(ov."終了", 'HH24:MI') end)
+            || '　' || (case when ov."件名" <> '' then ov."件名" else ov."現場名" end) || '／' || ov."作成者" || '）');
+        end if;
+      end if;
+    end loop;
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
-      insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時", "非公開")
-      values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now(), priv)
+      insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時", "非公開", "設備")
+      values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now(), priv, fac)
       returning id into eid;
     else
       moved := ev."開始" <> t1 or ev."終了" <> t2;
@@ -578,7 +608,7 @@ begin
       -- 自分で自分を参加者に足したときは「参加」にする（自分で入れたのに回答待ちにならないように）
       update events set "件名" = nm, "開始" = t1, "終了" = t2, "終日" = coalesce((b ->> 'allday')::boolean, false), "参加者" = mem,
         "現場名" = site, "場所" = _t(b, 'place'), "メモ" = _t(b, 'memo'), "色" = v, "更新者" = u, "更新日時" = _now(),
-        "非公開" = priv,
+        "非公開" = priv, "設備" = fac,
         "回答" = (select coalesce(jsonb_object_agg(q.key, q.value), '{}'::jsonb) from jsonb_each(ev."回答") q where q.key = any(mem) and (not moved or q.key = u))
                  || (case when u = any(mem) and not (u = any(ev."参加者")) then jsonb_build_object(u, 'yes') else '{}'::jsonb end)
       where id = eid;
@@ -634,6 +664,20 @@ begin
     update events set "回答" = (case when v = '' then "回答" - u else "回答" || jsonb_build_object(u, v) end) where id = eid and u = any("参加者");
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '参加者になっている予定だけ答えられます'); end if;
+    return jsonb_build_object('ok', true);
+
+  -- 設備（車・会議室）の追加・変更・削除。管理の印があるアカウントだけ。消すと、予定に付いていた分も外れる
+  elsif p_action = 'saveFacility' then
+    if not adm then return jsonb_build_object('ok', false, 'error', '管理の印があるアカウントだけ使えます'); end if;
+    nm := btrim(_t(b, 'name'));
+    if nm = '' or length(nm) > 20 then return jsonb_build_object('ok', false, 'error', '名前を入れてください（20文字まで）'); end if;
+    if coalesce((b ->> 'del')::boolean, false) then
+      delete from facilities where "名前" = nm;
+      update events set "設備" = array_remove("設備", nm) where nm = any("設備");
+    else
+      insert into facilities values (nm, coalesce((b ->> 'nodup')::boolean, true), coalesce((select max("並び") from facilities), 0) + 1)
+        on conflict ("名前") do update set "重複不可" = excluded."重複不可";
+    end if;
     return jsonb_build_object('ok', true);
 
   -- 自分の画面の設定を保存（予定の並び順など。自分のアカウントの分だけ）
