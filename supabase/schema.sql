@@ -24,6 +24,9 @@ alter table accounts add column if not exists "設定" jsonb not null default '{
 -- 種別は今までどおり：admin＝共用のアカウント（予定の参加者にならない）／staff＝社内の人／worker＝外注（印は付けられない）
 alter table accounts add column if not exists "管理" boolean not null default false;
 alter table accounts add column if not exists "金額" boolean not null default false;
+-- 部署（2026-12-23〜 Yoko）。社内（staff）の人のまとまり：業務部・営業部・社長 など。予定の表示を部署ごとに切り替えるのに使う。権限には関係しない。共用・外注は空
+alter table accounts add column if not exists "部署" text not null default '';
+update accounts set "部署" = '業務部' where "種別" = 'staff' and "部署" = '';
 -- パスワードの間違いの記録（同じ所から15分に20回まちがえたら15分止める）
 create table if not exists auth_fail (at timestamptz not null default now(), ip text not null default '');
 
@@ -77,6 +80,8 @@ create table if not exists events (
   "作成者" text not null default '', "作成日時" timestamp, "更新者" text not null default '', "更新日時" timestamp
 );
 create index if not exists events_start on events ("開始");
+-- 非公開（2026-12-23〜 Yoko）。true の予定は作った本人にしか返さない（load で外す）。参加者は本人だけ
+alter table events add column if not exists "非公開" boolean not null default false;
 alter table events enable row level security;
 
 alter table cfg enable row level security;
@@ -217,9 +222,9 @@ begin
     'drawings', (select coalesce(jsonb_agg(to_jsonb(d) order by d."登録日時"), '[]') from drawings d where r <> 'worker' or d."現場名" = any(mine)),
     -- 予定：社内・管理用だけ。外注には返さない（2026-12-22 Yoko：外注は予定を使わない・見せない）。古いもの（終わって400日超）は返さない
     'events', case when r <> 'worker' then (select coalesce(jsonb_agg(to_jsonb(e) order by e."開始", e.id), '[]') from events e
-               where e."終了" > _now() - interval '400 days') else '[]'::jsonb end,
+               where e."終了" > _now() - interval '400 days' and (not e."非公開" or e."作成者" = (a ->> 'name'))) else '[]'::jsonb end, -- 非公開は作った本人にだけ
     -- 予定の参加者に選べる人（社内だけ。管理用の「業務部」「管理者」と外注は参加者にしない＝Yoko 2026-12-23。外注には返さない）
-    'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別")
+    'members', case when r <> 'worker' then (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'kind', "種別", 'dept', "部署")
                  order by case "種別" when 'staff' then 0 when 'admin' then 1 else 2 end, "名前"), '[]') from accounts where "パスワード" <> '' and "種別" = 'staff')
                else '[]'::jsonb end,
     'prefs', coalesce((select "設定" from accounts where "名前" = (a ->> 'name')), '{}'::jsonb), -- その人の画面の設定（見え方の表示中は、見ている相手の設定）
@@ -312,6 +317,7 @@ declare
   ev events%rowtype; mem text[]; t1 timestamp; t2 timestamp; eid bigint; moved boolean;
   adm boolean := coalesce((a ->> 'admin')::boolean, false); is_new boolean; f_admin boolean; f_money boolean; npw text;
   o1 timestamp; o2 timestamp; n1 timestamp; n2 timestamp; old_d date; cur_ts timestamp; tgt timestamp; alld boolean;
+  priv boolean; dept text;
 begin
   if r = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   -- 金額を書けるのは会議用だけ
@@ -334,7 +340,7 @@ begin
   if p_action = 'listAccounts' then
     return jsonb_build_object('ok', true,
       -- パスワードは返さない（2026-12-23〜。管理の人でも他人のパスワードは見られない。忘れたら再発行）。login＝パスワードがあるか
-      'accounts', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'worker', "担当名", 'kind', "種別", 'admin', "管理", 'money', "金額", 'login', "パスワード" <> '')
+      'accounts', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'worker', "担当名", 'kind', "種別", 'dept', "部署", 'admin', "管理", 'money', "金額", 'login', "パスワード" <> '')
                    order by case "種別" when 'admin' then 0 when 'staff' then 1 else 2 end, "名前"), '[]') from accounts));
 
   elsif p_action = 'visit' then
@@ -459,18 +465,21 @@ begin
     if not f_admin and not exists (select 1 from accounts where "管理" and "種別" <> 'worker' and "パスワード" <> '' and "名前" <> v) then
       return jsonb_build_object('ok', false, 'error', '管理の印を持つ人が1人もいなくなるので変えられません');
     end if;
+    -- 部署：社内の人だけ（空なら業務部）。画面が送ってこないとき（古い画面）は今のまま
+    dept := case when kind <> 'staff' then '' when b ? 'dept' then coalesce(nullif(left(btrim(_t(b, 'dept')), 20), ''), '業務部')
+                 else coalesce((select nullif("部署", '') from accounts where "名前" = v), '業務部') end;
     npw := null;
     if is_new then
       -- 外注は「ログインさせない」（職人の候補に出すだけ）も選べる
       if kind = 'worker' and (b ->> 'login')::boolean is false then npw := ''; else npw := _gen_pw(); end if;
-      insert into accounts ("名前", "パスワード", "担当名", "メモ", "種別", "管理", "金額")
-      values (nm, npw, case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, _t(b, 'memo'), kind, f_admin, f_money);
+      insert into accounts ("名前", "パスワード", "担当名", "メモ", "種別", "管理", "金額", "部署")
+      values (nm, npw, case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end, _t(b, 'memo'), kind, f_admin, f_money, dept);
     else
       select "パスワード" into e from accounts where "名前" = v;
       if kind = 'worker' and (b ->> 'login')::boolean is false then npw := '';                              -- ログインさせない
       elsif e = '' and (kind <> 'worker' or (b ->> 'login')::boolean is true) then npw := _gen_pw(); end if;  -- ログインできるようにする
       update accounts set "名前" = nm, "担当名" = case when kind = 'worker' then coalesce(nullif(_t(b, 'worker'), ''), nm) else '' end,
-        "種別" = kind, "管理" = f_admin, "金額" = f_money, "パスワード" = coalesce(npw, "パスワード")
+        "種別" = kind, "管理" = f_admin, "金額" = f_money, "部署" = dept, "パスワード" = coalesce(npw, "パスワード")
       where "名前" = v;
       -- 名前を変えたら、予定の参加者・回答・作成者の名前も一緒に直す（直さないと、その人の予定が行に出なくなり、次の保存で参加者から落ちる）
       if nm <> v then
@@ -524,7 +533,8 @@ begin
     if length(nm) > 100 or length(_t(b, 'place')) > 200 or length(_t(b, 'memo')) > 2000 then return jsonb_build_object('ok', false, 'error', '文字が長すぎます'); end if;
     if eid is not null then
       select * into ev from events where id = eid;
-      if not found then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
+      if found and ev."非公開" and ev."作成者" <> u then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if; -- 非公開は本人以外には「無い」ことにする
+      if ev.id is null then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
       -- 変えられるのは、作った人・参加者だけ（Yoko 2026-12-22）。共用の管理用アカウント（種別 admin＋管理の印）は別＝参加者になれないので片付け用。社内の人の管理の印では通さない。「検査」の予定は社内のだれでも（あとから一緒に行く人が自分を足すため）
       if not ((adm and a ->> 'kind' = 'admin') or ev."作成者" = u or u = any(ev."参加者") or ev."参加者" && array['検査', '会社休日']) then
         return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが変えられます');
@@ -545,6 +555,13 @@ begin
       where x = '検査' or x = '会社休日'
          or exists (select 1 from accounts where "名前" = x and "種別" = 'staff')
          or (eid is not null and x <> '会社休日' and x = any(ev."参加者"));
+    -- 非公開：作った本人にしか見えない予定。参加者は本人だけ（検査・会社休日・ほかの人は付けない）。社内の人だけが使える。ほかの人が作った予定を非公開にはできない
+    priv := case when b ? 'private' then coalesce((b ->> 'private')::boolean, false) else coalesce(ev."非公開", false) end; -- 古い画面（private を送らない）からの保存では今のまま
+    if priv then
+      if not exists (select 1 from accounts where "名前" = u and "種別" = 'staff') then return jsonb_build_object('ok', false, 'error', '非公開の予定は、個人のアカウントだけが入れられます'); end if;
+      if eid is not null and ev."作成者" <> u then return jsonb_build_object('ok', false, 'error', '非公開にできるのは、この予定を作った人だけです'); end if;
+      mem := array[u];
+    end if;
     -- だれも選んでいないとき：社内の人なら自分の予定にする。管理用のアカウントは参加者になれないので選んでもらう
     if cardinality(mem) = 0 then
       if exists (select 1 from accounts where "名前" = u and "種別" = 'staff') then mem := array[u];
@@ -552,8 +569,8 @@ begin
     end if;
     v := _t(b, 'color'); if v !~ '^#[0-9a-fA-F]{6}$' then v := ''; end if;
     if eid is null then
-      insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時")
-      values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now())
+      insert into events ("件名", "開始", "終了", "終日", "参加者", "現場名", "場所", "メモ", "色", "作成者", "作成日時", "更新者", "更新日時", "非公開")
+      values (nm, t1, t2, coalesce((b ->> 'allday')::boolean, false), mem, site, _t(b, 'place'), _t(b, 'memo'), v, u, _now(), u, _now(), priv)
       returning id into eid;
     else
       moved := ev."開始" <> t1 or ev."終了" <> t2;
@@ -561,6 +578,7 @@ begin
       -- 自分で自分を参加者に足したときは「参加」にする（自分で入れたのに回答待ちにならないように）
       update events set "件名" = nm, "開始" = t1, "終了" = t2, "終日" = coalesce((b ->> 'allday')::boolean, false), "参加者" = mem,
         "現場名" = site, "場所" = _t(b, 'place'), "メモ" = _t(b, 'memo'), "色" = v, "更新者" = u, "更新日時" = _now(),
+        "非公開" = priv,
         "回答" = (select coalesce(jsonb_object_agg(q.key, q.value), '{}'::jsonb) from jsonb_each(ev."回答") q where q.key = any(mem) and (not moved or q.key = u))
                  || (case when u = any(mem) and not (u = any(ev."参加者")) then jsonb_build_object(u, 'yes') else '{}'::jsonb end)
       where id = eid;
@@ -586,10 +604,10 @@ begin
   elsif p_action = 'deleteEvent' then
     eid := nullif(_t(b, 'id'), '')::bigint;
     -- 消せるのも、作った人・参加者（と共用の管理用アカウント）だけ（「検査」の予定は社内のだれでも）。saveEvent と同じ決まり
-    if exists (select 1 from events where id = eid and not ((adm and a ->> 'kind' = 'admin') or "作成者" = u or u = any("参加者") or "参加者" && array['検査', '会社休日'])) then
+    if exists (select 1 from events where id = eid and not "非公開" and not ((adm and a ->> 'kind' = 'admin') or "作成者" = u or u = any("参加者") or "参加者" && array['検査', '会社休日'])) then
       return jsonb_build_object('ok', false, 'error', 'この予定は、作った人か参加者だけが消せます');
     end if;
-    delete from events where id = eid;
+    delete from events where id = eid and (not "非公開" or "作成者" = u); -- 非公開は本人だけ
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok', false, 'error', '予定が見つかりません（更新してからもう一度）'); end if;
     return jsonb_build_object('ok', true);
