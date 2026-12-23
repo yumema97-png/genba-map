@@ -719,6 +719,12 @@ function calNames() {
   if (!ord.length) return all.includes(mine) ? [mine, ...all.filter(n => n !== mine)] : all;
   return [...ord.filter(n => all.includes(n)), ...all.filter(n => !ord.includes(n))]; // 後から増えた人は下に
 }
+// 表示の切り替え（2026-12-23 Yoko）：''＝自分の並び（設定の「表示する人」）／all＝全員／d:部署名＝その部署の人だけ。端末ごとに覚える
+const DEPT0 = ['業務部', '営業部', '社長'];
+const deptOf = n => { const m = (DATA.members || []).find(x => x.name === n); return (m && m.dept) || ''; };
+const deptList = () => { const ds = [...new Set((DATA.members || []).map(m => m.dept).filter(Boolean))]; return [...DEPT0.filter(d => ds.includes(d)), ...ds.filter(d => !DEPT0.includes(d)).sort()]; };
+let calGrp = store.get('calgrp') || '';
+const calGrpNow = () => (calGrp === 'all' || (calGrp.startsWith('d:') && deptList().includes(calGrp.slice(2)))) ? calGrp : '';
 const calHidden = () => { const h = calPref('hide'); if (Array.isArray(h)) return h; try { return JSON.parse(store.get('calhide') || '[]'); } catch (e) { return []; } };
 // 予定の表示の設定（並び順・出さない人・週の始まり）はアカウントごとにサーバーへ保存する（DATA.prefs.cal。Yoko 12/23：同じアカウントならスマホでもPCでも同じ並び）。
 // まだサーバーに無い人は、これまで端末に覚えていたものを使う（次に「表示する人」で決定を押すとサーバーに移る）
@@ -729,7 +735,7 @@ function evList() {
     t1: e['終日'] ? '' : String(e['開始']).slice(11, 16), t2: e['終日'] ? '' : String(e['終了']).slice(11, 16), mem: e['参加者'] || [], ans: e['回答'] || {} }));
 }
 const siteLabel = n => { const s = (DATA.sitesX || []).find(x => x['現場名'] === n); return s ? (s.alias || n) : n; };
-const evTitle = e => e['件名'] || siteLabel(e['現場名']) || '（件名なし）';
+const evTitle = e => (e['非公開'] ? '🔒' : '') + (e['件名'] || siteLabel(e['現場名']) || '（件名なし）'); // 🔒＝非公開（作った本人にしか返ってこない）
 const INSP_COL = '#d64541'; // 検査の予定はいつも赤（検査の行でも、参加している人の行でも）
 const evColor = e => e.mem.includes(INSP) ? INSP_COL : (e['色'] && e['色'] !== INSP_COL ? e['色'] : ECOL[0]);
 const evMine = e => e.mem.includes(myName());
@@ -816,12 +822,13 @@ function renderCal() {
     body = `<div class="mgrid">${[0, 1, 2, 3, 4, 5, 6].map(i => { const w = (w0 + i) % 7; return `<div class="mh${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}">${WD[w]}</div>`; }).join('')}${cells.join('')}</div>`;
   } else {
     // 月（人別）：KANNA の「月・メンバー表示」と同じ形。人を縦、その月の日を横に全部並べる（だれが空いているかを月で見る。Yoko 12/23）
-    const mp = true, mon = calDay.slice(0, 7), hid = calHidden();
+    const mp = true, mon = calDay.slice(0, 7), hid = calHidden(), grp = calGrpNow();
     const days = Array.from({ length: new Date(+mon.slice(0, 4), +mon.slice(5, 7), 0).getDate() }, (_, i) => `${mon}-${p2(i + 1)}`);
     ttl = `${+mon.slice(0, 4)}年${+mon.slice(5, 7)}月`;
-    let names = calMine ? calNames().filter(n => n === mine) : calNames().filter(n => !hid.includes(n));
+    let names = grp === 'all' ? calNames() : grp ? calNames().filter(n => deptOf(n) === grp.slice(2)) : calNames().filter(n => !hid.includes(n));
+    const showInsp = calSites && (grp === '' || grp === 'all' || grp === 'd:業務部'); // 検査の行は業務部の検査なので、ほかの部署だけを見ているときは出さない
     body = `<div class="wwrap"><table class="wt${mp ? ' mp' : ''}"${mp ? ` style="min-width:${68 + days.length * 92}px"` : ''}><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === today ? 'td' : dcls(d).trim()}" data-hd="${d}" style="cursor:pointer" title="${esc(holName(d))}">${mp ? '' : +d.slice(5, 7) + '/'}${+d.slice(8, 10)}（${WD[dateOf(d).getDay()]}）${holName(d) ? `<div style="font-size:10px;font-weight:400">${esc(holName(d))}</div>` : ''}</th>`).join('')}</tr></thead><tbody>` +
-      (calSites ? `<tr><th class="nm" style="color:#b3261e">${INSP}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${INSP}">${dayItems(d, INSP).map(e => evChip(e, d, INSP)).join('')}${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
+      (showInsp ? `<tr><th class="nm" style="color:#b3261e">${INSP}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${INSP}">${dayItems(d, INSP).map(e => evChip(e, d, INSP)).join('')}${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
       names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d, n)).join('')}</td>`).join('')}</tr>`).join('') +
       `</tbody></table></div>${names.length ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（右上の「⚙設定」→ 予定の表示 で選んでください）</div>'}`;
   }
@@ -842,6 +849,7 @@ function renderCal() {
   calScKey = scKey;
   $('#calpage').innerHTML = `<div class="cbar"><button class="btn sub sm" id="c_prev">‹</button><button class="btn sub sm" id="c_today">今日</button><button class="btn sub sm" id="c_next">›</button><b>${ttl}</b>` +
     `<span class="tg${calView === 'day' ? ' on' : ''}" data-v="day" title="1人の1日を時間で見る">日</span><span class="tg${calView === 'mpeople' ? ' on' : ''}" data-v="mpeople" title="人を縦、その月の日を横に並べる">月（人別）</span>` +
+    (calView === 'mpeople' ? `<select id="c_grp" class="f" style="width:auto;padding:4px 6px;font-size:12px" title="並べる人を切り替える"><option value="">自分の並び</option><option value="all"${calGrpNow() === 'all' ? ' selected' : ''}>全員</option>${deptList().map(d => `<option value="d:${esc(d)}"${calGrpNow() === 'd:' + d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>` : '') +
     `<input type="search" id="c_q" class="f" placeholder="予定を検索（件名・物件・メモ・人）" value="${esc(calQ)}" style="flex:1;min-width:150px;max-width:280px;padding:4px 8px">` +
     `<button class="btn sm" id="c_add" style="margin-left:auto">＋予定</button></div>` +
     (pend.length ? `<div class="cpend"><b>回答待ち ${pend.length}件</b>${pend.map(e => `<div class="pr"><span class="x" data-ev="${e.id}">${evWhen(e)}　<b>${esc(evTitle(e))}</b>　<small>${esc(e['作成者'])}</small></span><button class="btn sm" data-a="yes" data-id="${e.id}">参加</button><button class="btn sub sm" data-a="no" data-id="${e.id}">不参加</button></div>`).join('')}</div>` : '') + `<div class="cbody">${body}</div>`;
@@ -869,6 +877,7 @@ function renderCal() {
   qi.addEventListener('compositionstart', () => { imeOn = true; });
   qi.addEventListener('compositionend', () => { imeOn = false; runQ(); });
   if (keepQ) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  if ($('#c_grp')) $('#c_grp').onchange = () => { calGrp = $('#c_grp').value; store.set('calgrp', calGrp); renderCal(); };
   if ($('#c_qmore')) $('#c_qmore').onclick = () => { calQLimit += 100; renderCal(); };
   pg.querySelectorAll('[data-qev]').forEach(x => x.onclick = () => openEvent(+x.dataset.qev));
   $('#c_add').onclick = () => openEvent(null, calView === 'day' ? (calWho === INSP ? { date: calDay, members: [INSP], color: INSP_COL } : { date: calDay, members: [calWho] }) : { date: calDay.slice(0, 7) !== today.slice(0, 7) ? calDay.slice(0, 8) + '01' : today });
@@ -1056,6 +1065,8 @@ function openEvent(id, init) {
   const d0 = init.date || ymdOf(new Date());
   const v = e ? { title: e['件名'], site: e['現場名'], all: !!e['終日'], d1: e.d1, d2: e.d2, t1: e.t1, t2: e.t2, mem: e.mem, place: e['場所'], memo: e['メモ'], color: evColor(e) }
     : { title: init.title || '', site: init.site || '', all: !init.t1, d1: d0, d2: d0, t1: init.t1 || '08:00', t2: init.t1 ? `${p2(Math.min(23, +init.t1.slice(0, 2) + 1))}:${init.t1.slice(3, 5)}` : '17:00', mem: (init.members || [mine]).filter(n => n === INSP || (DATA.members || []).some(m => m.name === n)), place: '', memo: '', color: init.color || ECOL[0] };
+  // 非公開にできるのは、個人のアカウントで、新しく入れるときか自分が作った予定だけ（検査の札から開いたときは出さない）
+  const privOk = can && !init.auto && (DATA.members || []).some(m => m.name === mine) && (!e || e['作成者'] === mine) && !(e && e.mem.includes(INSP));
   const mark = n => e ? (e.ans[n] === 'yes' ? ' ✓' : e.ans[n] === 'no' ? ' ✕' : '') : '';
   const names = [...new Set([INSP, ...calNames(), ...v.mem])].filter(n => n !== HOLI); // 人の並びは「表示する人」で並べた順（端末ごと。並べていなければ自分が先頭） // 先頭は「検査」（検査の予定はここにチェック）
   const siteObj = v.site ? (DATA.sitesX || []).find(x => x['現場名'] === v.site) : null;
@@ -1066,7 +1077,7 @@ function openEvent(id, init) {
     `<div class="sec"><label class="fl2">件名<input class="f" id="ev_title" maxlength="100" value="${esc(v.title)}" placeholder="例：打ち合わせ／振替休日（物件を選べば空でもよい）"></label>
     <label class="fl2">物件（関係する物件があれば）<input class="f" id="ev_site" list="ev_sites" value="${esc(v.site)}" placeholder="現場名で検索して選ぶ"><datalist id="ev_sites">${(DATA.sitesX || []).filter(s => s.cat !== '完成済').map(s => `<option value="${esc(s['現場名'])}">${esc(s.alias || '')}</option>`).join('')}</datalist></label>
     ${siteObj ? '<div class="row" style="margin:-4px 0 8px"><a class="ext" href="#" id="ev_open">この物件を開く ›</a></div>' : ''}
-    <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label></div></div>
+    <div id="ev_norm1"><div class="row" style="margin-bottom:6px"><label style="color:var(--fg);font-size:14px"><input type="checkbox" id="ev_all"${v.all ? ' checked' : ''}> 終日（時刻なし）</label>${privOk ? `<label style="color:var(--fg);font-size:14px" title="自分にしか見えない予定にする"><input type="checkbox" id="ev_priv"${e && e['非公開'] ? ' checked' : ''}> 🔒非公開（自分にしか見えない）</label>` : ''}</div></div>
     <div class="row dt" style="margin-bottom:6px"><label>開始</label><input type="date" id="ev_d1" value="${v.d1}"><select class="tsel" id="ev_t1">${timeOpts(v.t1 || '08:00')}</select></div>
     <div class="row dt" style="margin-bottom:8px"><label>終了</label><input type="date" id="ev_d2" value="${v.d2}"><select class="tsel" id="ev_t2">${timeOpts(v.t2 || '17:00')}</select></div>
     <div id="ev_norm2"><div class="gps" style="margin-bottom:3px;display:flex;gap:12px;align-items:center">参加者${e ? '（✓参加 ✕不参加）' : ''}${WORKER ? '' : '<label style="color:var(--fg);font-size:13px"><input type="checkbox" id="ev_everyone"> 全員</label>'}</div>
@@ -1099,6 +1110,8 @@ function openEvent(id, init) {
   // 会社の休日にするとき：終日・参加者・色は要らないので隠す
   const holiTog = () => { const h = $('#ev_holi') && $('#ev_holi').checked; $('#ev_norm1').style.display = $('#ev_norm2').style.display = h ? 'none' : ''; if (h) { $('#ev_colwrap').style.display = 'none'; $('#ev_colnote').style.display = 'none'; $('#ev_t1').style.display = $('#ev_t2').style.display = 'none'; } else { colTog(); tog(); } };
   holiTog(); if ($('#ev_holi')) $('#ev_holi').onchange = holiTog;
+  // 非公開：参加者は自分だけになるので、参加者の欄を隠す
+  const privTog = () => { $('#ev_norm2').style.display = $('#ev_priv').checked ? 'none' : ''; }; if ($('#ev_priv')) { privTog(); $('#ev_priv').onchange = privTog; }
   if ($('#ev_open')) $('#ev_open').onclick = ev => { ev.preventDefault(); openSite(v.site); };
   B.querySelectorAll('.ans [data-a]').forEach(b => b.onclick = async () => {
     if (!await answerEv(e.id, b.dataset.a)) return;
@@ -1112,13 +1125,14 @@ function openEvent(id, init) {
     if (!d1) { toast('開始の日付を入れてください'); return; }
     if (site && site !== v.site && !(DATA.sitesX || []).some(s => s['現場名'] === site)) { toast('物件は候補から選んでください（なければ空に）'); return; }
     // 件名が検査らしいのに「検査」にチェックが無ければ、保存の前に聞く
-    if (!skipAsk && !holi && inspBox && !inspBox.checked && /検査|消検|建確/.test($('#ev_title').value)) { $('#ev_btns').style.display = 'none'; $('#ev_inspask').style.display = 'flex'; $('#ev_inspask').scrollIntoView({ block: 'nearest' }); return; }
+    const priv = !!($('#ev_priv') && $('#ev_priv').checked);
+    if (!skipAsk && !holi && !priv && inspBox && !inspBox.checked && /検査|消検|建確/.test($('#ev_title').value)) { $('#ev_btns').style.display = 'none'; $('#ev_inspask').style.display = 'flex'; $('#ev_inspask').scrollIntoView({ block: 'nearest' }); return; }
     const t1 = all ? '00:00' : ($('#ev_t1').value || '00:00'), t2 = all ? '00:00' : ($('#ev_t2').value || t1);
     const col = B.querySelector('.cols span.on');
     const btn = $('#ev_save'); btn.disabled = true;
     try {
       const r = await post({ action: 'saveEvent', id: e ? e.id : '', base: e ? (e['更新日時'] || '') : '', title: $('#ev_title').value.trim(), site, allday: all, start: `${d1}T${t1}`, end: `${d2}T${t2}`,
-        members: holi ? [HOLI] : WORKER ? [] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
+        members: holi ? [HOLI] : WORKER ? [] : priv ? [mine] : [...B.querySelectorAll('.mems input:checked')].map(x => x.value), ...($('#ev_priv') ? { private: priv } : {}), place: $('#ev_place').value.trim(), memo: $('#ev_memo').value.trim(), color: col ? col.dataset.c : '',
         linkOld: !e && init.auto ? init.date : '' }); // 薄い赤の札から開いたときの札の日付（ここで日付を変えたら、物件の検査日も合わせる）
       toast(r.siteDate ? `予定を保存しました（物件の${r.siteDate}日も合わせました）` : '予定を保存しました'); $('#sheet').classList.remove('open'); calDay = d1; await load(true);
     } catch (err) { toast(err.message); btn.disabled = false; if (/ほかの人がこの予定を変えました/.test(err.message)) load(true); }
@@ -1571,9 +1585,10 @@ async function openAdmin(shown) {
   const kindSel = cur => `<select class="f a_kind" style="width:auto;flex:1;min-width:150px">${KINDS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const fields = a => `<div class="row"><input class="f a_name" style="flex:1;min-width:110px" value="${esc(a.name)}" placeholder="名前（例：阿部）" maxlength="20">${kindSel(a.kind)}</div>
     <div class="row nw" style="margin-top:6px${ADMIN ? '' : ';visibility:hidden;height:0;margin:0;overflow:hidden'}"><label><input type="checkbox" class="a_admin"${a.admin ? ' checked' : ''}> 管理</label><label><input type="checkbox" class="a_money"${a.money ? ' checked' : ''}> 金額を見る</label></div>
+    <div class="row dp" style="margin-top:6px"><label style="flex:none">部署</label><input class="f a_dept" list="a_depts" style="flex:1;min-width:120px" value="${esc(a.dept || '')}" placeholder="業務部・営業部・社長 など（空なら業務部）" maxlength="20"></div>
     <div class="row wk" style="margin-top:6px"><label><input type="checkbox" class="a_login"${a.login ? ' checked' : ''}> ログインできる</label><input class="f a_w" style="flex:1;min-width:120px" value="${esc(a.worker)}" placeholder="担当名（物件の職人欄の名前。空なら名前と同じ）"></div>`;
   const KN = { staff: '社内', admin: '共用', worker: '外注' };
-  const card = a => !ADMIN ? `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><b>${esc(a.name)}</b><span class="gps">${KN[a.kind] || ''}${a.admin ? '・管理' : ''}${a.kind === 'worker' && !a.login ? '・ログインなし' : ''}</span></div>` : `<div class="acc" data-n="${esc(a.name)}">${fields(a)}
+  const card = a => !ADMIN ? `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><b>${esc(a.name)}</b><span class="gps">${a.kind === 'staff' && a.dept ? esc(a.dept) : KN[a.kind] || ''}${a.admin ? '・管理' : ''}${a.kind === 'worker' && !a.login ? '・ログインなし' : ''}</span></div>` : `<div class="acc" data-n="${esc(a.name)}">${fields(a)}
     <div class="row a_btns" style="justify-content:flex-end;margin-top:8px">${a.name === DATA.me ? '<span class="gps" style="margin-right:auto">いま入っているアカウント</span>' : '<button class="btn sub sm danger a_del" style="margin-right:auto">削除</button>'}${a.login ? '<button class="btn sub sm a_reset">パスワード再発行</button>' : '<span class="gps">ログインなし</span>'}<button class="btn sm a_save">保存</button></div>
     <div class="row a_ask" style="display:none;justify-content:space-between;background:#fff5f4;border:1px solid #e7b9b6;border-radius:8px;padding:8px 10px;margin-top:8px"><span class="a_askt" style="flex:1;min-width:180px"></span><span><button class="btn a_yes" style="background:var(--red)">はい</button> <button class="btn sub a_no">いいえ</button></span></div></div>`;
   $('#s_body').innerHTML =
@@ -1583,11 +1598,11 @@ async function openAdmin(shown) {
     <div class="gps" style="margin-top:8px${ADMIN ? '' : ';display:none'}">管理＝アカウントの変更・削除・パスワードの再発行ができる／金額を見る＝金額と会議表示が出る。どちらも人ごとに付けられます（外注には付けられません）。<br>
     パスワードはここには出ません。忘れた人には「パスワード再発行」で新しいものを作り、その場で1回だけ表示されたものを伝えてください。<br>
     外注は「ログインできる」を外すと、ログインはできず、職人の候補にだけ出ます。</div></div>
-    <div class="sec"><h3>アカウントを追加</h3><div class="acc" id="acc_new" style="border:0;padding:0">${fields({ name: '', kind: 'staff', admin: false, money: false, login: true, worker: '' })}
+    <div class="sec"><h3>アカウントを追加</h3><div class="acc" id="acc_new" style="border:0;padding:0">${fields({ name: '', kind: 'staff', dept: '', admin: false, money: false, login: true, worker: '' })}<datalist id="a_depts">${[...new Set([...DEPT0, ...j.accounts.map(a => a.dept).filter(Boolean)])].map(d => `<option value="${esc(d)}">`).join('')}</datalist>
     <div class="row" style="justify-content:flex-end;margin-top:8px"><span class="gps" style="margin-right:auto">パスワードは自動で作られ、追加した直後に1回だけ表示されます</span><button class="btn sm" id="n_add">追加</button></div></div></div>`;
   // 種別によって出す欄を切り替える（外注：ログイン・担当名／それ以外：管理・金額）
-  const sync = el => { const w = el.querySelector('.a_kind').value === 'worker'; el.querySelector('.nw').style.display = w ? 'none' : ''; el.querySelector('.wk').style.display = w ? '' : 'none'; };
-  const vals = el => { const k = el.querySelector('.a_kind').value; return { name: el.querySelector('.a_name').value.trim(), kind: k, admin: k !== 'worker' && el.querySelector('.a_admin').checked, money: k !== 'worker' && el.querySelector('.a_money').checked, worker: el.querySelector('.a_w').value.trim(), login: k !== 'worker' || el.querySelector('.a_login').checked }; };
+  const sync = el => { const w = el.querySelector('.a_kind').value === 'worker'; el.querySelector('.dp').style.display = el.querySelector('.a_kind').value === 'staff' ? '' : 'none'; el.querySelector('.nw').style.display = w ? 'none' : ''; el.querySelector('.wk').style.display = w ? '' : 'none'; };
+  const vals = el => { const k = el.querySelector('.a_kind').value; return { name: el.querySelector('.a_name').value.trim(), kind: k, dept: k === 'staff' ? el.querySelector('.a_dept').value.trim() : '', admin: k !== 'worker' && el.querySelector('.a_admin').checked, money: k !== 'worker' && el.querySelector('.a_money').checked, worker: el.querySelector('.a_w').value.trim(), login: k !== 'worker' || el.querySelector('.a_login').checked }; };
   const done = async (msg, sh) => { toast(msg); await load(true); openAdmin(sh); };
   $('#s_body').querySelectorAll('.acc').forEach(el => { sync(el); el.querySelector('.a_kind').onchange = () => sync(el); });
   $('#s_body').querySelectorAll('.acc[data-n]').forEach(el => {
