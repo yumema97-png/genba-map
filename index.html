@@ -181,7 +181,7 @@ body.cal #map{display:none}body.cal #calpage{display:flex;flex-direction:column}
 /* 予定タブでは地図用の絞り込みを隠す（スマホで場所を取るので） */
 body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #moto,body.cal #worker,body.cal #q,body.cal #addsite,body.nip header .chip[data-c],body.nip #unvisited,body.nip #firechip,body.nip #moto,body.nip #worker,body.nip #q,body.nip #addsite{display:none}
 /* 日報 */
-#nippage{display:none;flex:1;min-height:0;overflow:auto;background:var(--panel)}
+#nippage{display:none;flex:1;min-height:0;overflow:auto;overflow-x:hidden;overscroll-behavior-x:contain;background:var(--panel)}
 body.nip #map{display:none}body.nip #nippage{display:block}
 .nbar b{font-size:15px;min-width:92px;text-align:center}.nbody{max-width:760px;margin:0 auto;padding:10px 12px 40px}
 .nst{font-size:13px;color:var(--muted);background:#f4f2ec;border-radius:8px;padding:8px 10px;margin-bottom:10px}.nst.w{background:#fff3d6;color:#6b4a00}.nst.g{background:#e3f1ef;color:#0f5f58}
@@ -189,8 +189,8 @@ body.nip #map{display:none}body.nip #nippage{display:block}
 .nt{display:flex;align-items:center;gap:3px}.nt select.f{width:auto;padding:6px 4px}.nt span{margin:0 4px}.nt small{color:var(--muted);font-size:11px;margin-left:6px}.nt .clr{margin-left:auto}
 .nrow textarea{min-height:38px;overflow:hidden;resize:none}
 .ncard{border-bottom:1px solid var(--line);padding:10px 0}.ncard .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:4px}.ncard small{color:var(--muted);font-size:11px}.ncard small.no{color:var(--red)}.ncard .who{cursor:pointer;color:var(--blu)}
-.nbody.wide{max-width:none}.nl mark,.ncard mark{background:#ffe58a;padding:0}.nbar #nip_q{flex-basis:100%}
-.wt.nw{min-width:900px}.wt.nw td{height:46px;padding:4px 5px}.wt.nw td.me{cursor:pointer}.wt.nw th.nm{color:var(--blu);cursor:pointer}.wt.nw thead th.nm{cursor:default}.nwi{margin-bottom:5px;line-height:1.35;overflow-wrap:anywhere}.nwi small{color:var(--muted);display:block;font-size:10.5px}.nwi .m{white-space:pre-wrap;color:#4a4a45;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.nbody:not(.wide){touch-action:pan-y}.nbody.wide{max-width:none}.nl mark,.ncard mark{background:#ffe58a;padding:0}.nbar #nip_q{flex-basis:100%}
+.wt.nw{min-width:900px}.wt.nw td{height:46px;padding:4px 5px}.wt.nw td.me{cursor:pointer}.wt.nw th.nm{color:var(--blu);cursor:pointer}.wt.nw thead th.nm{cursor:default}.wt.nw{border-collapse:separate;border-spacing:0;border-top:1px solid var(--line)}.wt.nw th,.wt.nw td{border-width:0 1px 1px 0}.wt.nw th.nm{box-shadow:inset 1px 0 0 var(--line)}.nwi{margin-bottom:5px;line-height:1.35;overflow-wrap:anywhere}.nwi small{color:var(--muted);display:block;font-size:10.5px}.nwi .m{white-space:pre-wrap;color:#4a4a45;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .nl{display:flex;gap:10px;font-size:13px;padding:3px 0}.nl>span{flex:none;width:104px;color:var(--muted)}.nl .m{white-space:pre-wrap}
 @media (max-width:599px){.nbar{gap:3px;padding:8px 6px}.nbar b{font-size:14px;min-width:80px;white-space:nowrap}.nbar .tg{padding:4px 7px}.nbar .btn.sm{padding:5px 7px}}
 @media (max-width:899px){.nrow input.f,.nrow textarea,.nrow select.f{font-size:16px}}
@@ -1442,7 +1442,7 @@ function nipOpen(d) { // 書く中身を用意する：書きかけ → 出し�
   const row = nipRow(DATA.me, d), base = row ? row.upd : ''; let s = null; try { s = JSON.parse(store.get(nipKey(d)) || 'null'); } catch (e) {}
   if (s && s.items) nipCur = { d, items: s.items, base: s.base || '', dirty: true, clash: (s.base || '') !== base };
   else if (row) nipCur = { d, items: row.items.map(x => ({ ...x })), base };
-  else { const l = nipDraft(d); nipCur = { d, items: l.length ? l : [nipBlank()], base: '', draft: l.length > 0 }; }
+  else { const l = nipDraft(d); nipCur = { d, items: l.length ? l : [{ t1: NIP_T1, t2: NIP_T2, site: '社内業務', memo: '' }], base: '', draft: l.length > 0 }; }
 }
 const nipKeep = () => { nipCur.dirty = true; store.set(nipKey(nipCur.d), JSON.stringify({ items: nipCur.items, base: nipCur.base })); };
 const nipDrop = d => { try { localStorage.removeItem(nipKey(d)); } catch (e) {} };
@@ -1454,7 +1454,7 @@ const nipSel = (k, v, w) => { const h = v.slice(0, 2), m = v.slice(3), ms = ['00
 const nipNote = x => +x.t2.slice(0, 2) >= 24 ? `${nipT(x.t2)}まで` : '';
 function nipFormHtml() {
   const c = nipCur, row = nipRow(DATA.me, c.d), b = nipMon(c.d.slice(0, 7)), fut = c.d > ymdOf(new Date());
-  const st = c.clash ? '' : c.dirty ? '<div class="nst w">書きかけです（この端末に覚えています）。まだ提出していません</div>' : row ? `<div class="nst g">${nipAt(row)}</div>` : c.draft ? '<div class="nst">予定から下書きしました。時刻と内容を直して提出してください</div>' : '<div class="nst">この日の予定はありません。現場を足して書いてください</div>';
+  const st = c.clash ? '' : c.dirty ? '<div class="nst w">書きかけです（この端末に覚えています）。まだ提出していません</div>' : row ? `<div class="nst g">${nipAt(row)}</div>` : c.draft ? '<div class="nst">予定から下書きしました。時刻と内容を直して提出してください</div>' : '<div class="nst">予定がない日なので「社内業務」を入れてあります。時刻と内容を直して提出してください</div>';
   return (b.err ? `<div class="nst w">${esc(b.err)}</div>` : '') + (c.clash ? `<div class="nst w">この日の日報は、ほかの端末で変わっています。<div class="row" style="margin-top:6px"><button class="btn sub sm" data-a="theirs">新しいほうを読み込む</button><button class="btn sub sm" data-a="mine">この画面の内容で続ける</button></div></div>` : '') + st +
     c.items.map((x, i) => `<div class="nrow" data-i="${i}"><div class="nt">${nipSel('t1', x.t1, '始まり')}<span>〜</span>${nipSel('t2', x.t2, '終わり')}<small>${nipNote(x)}</small><button class="clr" data-a="del" title="この行を消す" aria-label="この行を消す">×</button></div>` +
       `<input class="f" data-k="site" list="nip_sites" maxlength="80" placeholder="現場名" value="${esc(x.site)}"><textarea class="f" data-k="memo" maxlength="1000" rows="1" placeholder="内容（例：感知器取付、書類作成）">${esc(x.memo)}</textarea></div>`).join('') +
@@ -1488,6 +1488,7 @@ function nipResHtml() {
     `<div class="row" style="margin-top:12px;justify-content:center">${l.length > nipLim ? '<button class="btn sub" data-a="lim">続きを出す</button>' : ''}<button class="btn sub" data-a="more"${h.busy ? ' disabled' : ''}>もっと前の3か月も探す</button></div>`;
 }
 const nipRes = () => { const x = $('#nip_res'); if (x) x.innerHTML = nipResHtml(); };
+let nipX = 0, nipXw = ''; // 週の表：フリックの向き（1＝次へ・-1＝前へ）と、いま描いてある週
 function renderNip() {
   if (!DATA) return;
   const t = ymdOf(new Date()), ok = nipOk();
@@ -1497,6 +1498,7 @@ function renderNip() {
   const nb = document.querySelector('#bnav [data-t="nip"] .bdg'); if (nb) { nb.textContent = miss.length || ''; nb.style.display = miss.length ? '' : 'none'; }
   const P = $('#nippage'); if (!ok || !document.body.classList.contains('nip')) return;
   if (nipBusy()) return; // 入力中は描き直さない
+  const oldW = P.querySelector('.nw') && P.querySelector('.wwrap'), keepX = oldW ? oldW.scrollLeft : 0;
   if (!nipCan() && nipView === 'me') nipView = 'all';
   const m = nipDay.slice(0, 7), week = nipView === 'week', days = week ? nipWeek(nipDay) : [], b = nipMon(m); nipNeed(m);
   if (nipHit && nipHit.me !== DATA.me) { nipHit = null; nipQ = ''; nipQOn = false; }
@@ -1519,12 +1521,18 @@ function renderNip() {
     `<datalist id="nip_sites">${[...new Set(['社内業務', ...Object.values(nipBox).flatMap(x => x.rows || []).filter(r => r.name === DATA.me).reverse().flatMap(r => r.items.map(x => x.site)), ...DATA.sitesX.filter(s => s.cat !== '完成済').map(s => s.alias || s['現場名'])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
   P.querySelectorAll('textarea').forEach(nipGrow);
   if (nipQOn) nipRes();
-  if (week && !nipQOn) { const th = P.querySelector('.nw th.td'), w = P.querySelector('.wwrap'); if (th && w && w.scrollWidth > w.clientWidth) w.scrollLeft = Math.max(0, th.offsetLeft - 68 - 60); }
+  const w = P.querySelector('.nw') && P.querySelector('.wwrap');
+  if (w) { // 横の位置：同じ週の描き直しなら今のまま。フリックで来たら続きの端から。それ以外は今日の列を名前のすぐ隣に
+    const th = P.querySelector('.nw th.td'); w.scrollLeft = nipX ? (nipX > 0 ? 0 : 99999) : oldW && nipXw === days[0] ? keepX : th ? th.getBoundingClientRect().left - P.querySelector('.nw th.nm').getBoundingClientRect().right : 0; nipX = 0;
+  }
+  nipXw = w ? days[0] : '';
 }
 const nipBusy = () => { const a = document.activeElement, P = $('#nippage'); return !!(a && P && document.body.classList.contains('nip') && P.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); };
 const nipGrow = x => { x.style.height = 'auto'; x.style.height = Math.max(38, x.scrollHeight + 2) + 'px'; };
 const nipRe = () => { if (document.activeElement) document.activeElement.blur(); renderNip(); };
 function nipGo(d) { nipDay = d; nipAsk = ''; nipCur = null; nipRe(); $('#nippage').scrollTop = 0; }
+// 前へ・次へ：自分・全員は1日、週は1週間、1人の1か月は1か月
+const nipStep = s => nipGo(nipView.startsWith('p:') ? ymdOf(new Date(+nipDay.slice(0, 4), +nipDay.slice(5, 7) - 1 + s, 1)) : addDays(nipDay, nipView === 'week' ? 7 * s : s));
 async function nipSend(items) { // items＝null なら取り消し
   const c = nipCur, me = DATA.me, m = c.d.slice(0, 7), go = $('#nip_go'); if (c.busy) return; c.busy = true; if (go) go.disabled = true;
   try {
@@ -1552,10 +1560,29 @@ function nipSubmit() {
     else { const f = k.slice(0, 2), h = r.querySelector(`[data-k="${f}h"]`).value; x[f] = h ? h + ':' + r.querySelector(`[data-k="${f}m"]`).value : ''; r.querySelector('small').textContent = nipNote(x); }
     if (k === 'memo') nipGrow(ev.target);
     r.classList.remove('bad'); nipKeep(); const go = $('#nip_go'); if (go && !nipCur.clash && nipDay <= ymdOf(new Date())) go.disabled = false; };
+  // 横に払うと前・次へ（スマホ。2026-12-24 Yoko）。週の表は横に長いので、端まで動かしてあるときだけ。文字を入れている欄の上と検索中はしない
+  let t0 = null; const nb = () => P.querySelector('.nbody');
+  P.addEventListener('touchstart', ev => {
+    t0 = null; if (ev.touches.length !== 1 || nipQOn || ev.target.closest('.nbar') || ev.target === document.activeElement) return;
+    const w = ev.target.closest('.wwrap'); t0 = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, mode: '', dx: 0, atL: !w || w.scrollLeft <= 1, atR: !w || w.scrollLeft + w.clientWidth >= w.scrollWidth - 1 };
+  }, { passive: true });
+  P.addEventListener('touchmove', ev => {
+    if (!t0 || t0.mode === 'v') return; if (ev.touches.length !== 1) { t0.dx = 0; return end(); }
+    const dx = ev.touches[0].clientX - t0.x, dy = ev.touches[0].clientY - t0.y;
+    if (!t0.mode) { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; t0.mode = Math.abs(dx) > Math.abs(dy) * 1.3 && (dx > 0 ? t0.atL : t0.atR) ? 'h' : 'v'; if (t0.mode === 'v') return; }
+    t0.dx = dx; const b = nb(); if (b) { b.style.transition = 'none'; b.style.transform = `translateX(${dx}px)`; }
+  }, { passive: true });
+  const end = ev => {
+    if (!t0) return; const t = t0, b = nb(); t0 = null; if (t.mode !== 'h' || !b) return;
+    if (Math.abs(t.dx) < 60 || (ev && ev.type === 'touchcancel')) { b.style.transition = 'transform .15s'; b.style.transform = ''; return; }
+    const dir = t.dx < 0 ? 1 : -1; b.style.transition = 'transform .12s'; b.style.transform = `translateX(${-dir * 100}%)`; // 左へ払うと次へ
+    setTimeout(() => { nipX = nipView === 'week' ? dir : 0; nipStep(dir); const n = nb(); if (!n) return; n.style.transition = 'none'; n.style.transform = `translateX(${dir * 40}%)`; n.offsetWidth; n.style.transition = 'transform .15s'; n.style.transform = ''; }, 120);
+  };
+  P.addEventListener('touchend', end); P.addEventListener('touchcancel', end);
   P.addEventListener('input', ev => { if (ev.target.id === 'nip_q') { nipQ = ev.target.value.trim(); nipLim = 100; nipRes(); } });
   P.addEventListener('input', edit); P.addEventListener('change', edit);
   P.addEventListener('click', ev => {
-    const b = ev.target.closest('[data-a],[data-d],[data-v],[data-p],[data-w],#nip_go'); if (!b) return; const a = b.dataset.a, c = nipCur, who = nipView.startsWith('p:');
+    const b = ev.target.closest('[data-a],[data-d],[data-v],[data-p],[data-w],#nip_go'); if (!b) return; const a = b.dataset.a, c = nipCur;
     if (b.id === 'nip_go') return nipSubmit();
     if (b.dataset.d) return nipGo(b.dataset.d);
     if (b.dataset.w) { nipQOn = false; nipView = b.dataset.n === DATA.me && nipCan() ? 'me' : 'all'; return nipGo(b.dataset.w); } // 週の表・検索の結果を押すとその日へ
@@ -1566,8 +1593,8 @@ function nipSubmit() {
     if (b.dataset.v) { nipView = b.dataset.v; nipAsk = ''; return nipRe(); }
     if (b.dataset.p) { nipView = 'p:' + b.dataset.p; return nipRe(); }
     if (a === 'back') { nipView = 'all'; return nipRe(); }
-    if (a === 'today') return nipGo(ymdOf(new Date()));
-    if (a === 'prev' || a === 'next') { const s = a === 'prev' ? -1 : 1; return nipGo(who ? ymdOf(new Date(+nipDay.slice(0, 4), +nipDay.slice(5, 7) - 1 + s, 1)) : addDays(nipDay, nipView === 'week' ? 7 * s : s)); }
+    if (a === 'today') { nipXw = ''; return nipGo(ymdOf(new Date())); }
+    if (a === 'prev' || a === 'next') return nipStep(a === 'prev' ? -1 : 1);
     if (a === 'add' || a === 'in') { const e = c.items.map(x => x.t2).filter(Boolean).sort().pop() || ''; c.items.push({ ...nipBlank(), t1: e, site: a === 'in' ? '社内業務' : '' }); nipKeep(); nipRe(); const r = [...P.querySelectorAll('.nrow')].pop(); r.scrollIntoView({ block: 'center' }); if (a === 'add') r.querySelector('[data-k="site"]').focus(); return; }
     if (a === 'del') { c.items.splice(+b.closest('.nrow').dataset.i, 1); if (!c.items.length) c.items.push(nipBlank()); nipKeep(); return nipRe(); }
     if (a === 'redo' || a === 'undo') { nipAsk = a; return nipRe(); }
