@@ -869,6 +869,64 @@ begin
   return jsonb_build_object('ok', true, 'events', v -> 'events');
 end $$;
 
+-- ---------- 日報（2026-12-24〜 Yoko。まず業務部。グループセッションの日報の代わり） ----------
+-- 1人1日1行。行＝[{"t1":"08:30","t2":"12:00","site":"現場名","memo":"内容","ev":予定のid}]。夜勤は 24時を越えて 29:00 のように持つ
+-- 読めるのは社内の人（外注は不可）、書けるのは本人だけ。画面を業務部だけに出しているのは index.html の側
+create table if not exists nippo (
+  "名前" text not null, "日付" date not null, "行" jsonb not null default '[]',
+  "提出日時" timestamp not null, "更新日時" timestamp not null, primary key ("名前", "日付")
+);
+create index if not exists nippo_day on nippo ("日付");
+alter table nippo enable row level security;
+revoke all on nippo from public, anon, authenticated;
+-- アカウントの名前を変えたら、日報の名前も変える
+create or replace function _nippo_rename() returns trigger language plpgsql security definer set search_path = public as $$
+begin update nippo set "名前" = new."名前" where "名前" = old."名前"; return null; end $$;
+drop trigger if exists nippo_rename on accounts;
+create trigger nippo_rename after update of "名前" on accounts for each row when (old."名前" is distinct from new."名前") execute function _nippo_rename();
+
+create or replace function nippo_list(p_pw text, p_from date, p_to date) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a jsonb := _auth_try(p_pw);
+begin
+  if a ->> 'role' = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
+  if a ->> 'role' = 'worker' then return jsonb_build_object('ok', false, 'error', '日報は表示できません'); end if;
+  if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > 100 then return jsonb_build_object('ok', false, 'error', '期間が正しくありません'); end if;
+  return jsonb_build_object('ok', true, 'rows', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行",
+    'at', to_char("提出日時", 'YYYY-MM-DD"T"HH24:MI:SS'), 'upd', to_char("更新日時", 'YYYY-MM-DD"T"HH24:MI:SS')) order by "日付", "名前"), '[]')
+    from nippo where "日付" >= p_from and "日付" < p_to));
+end $$;
+
+-- p_items が null なら取り消し（消す）。p_base＝画面が持っている更新日時（まだ無ければ ''）。違えば、ほかの端末で直されているので止める
+create or replace function nippo_save(p_pw text, p_date date, p_items jsonb, p_base text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a jsonb := _auth_try(p_pw); u text := a ->> 'name'; cur text; x jsonb; m1 int; m2 int; res jsonb := '[]'; ts timestamp := _now();
+begin
+  if a ->> 'role' = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
+  if a ->> 'kind' <> 'staff' then return jsonb_build_object('ok', false, 'error', '日報は個人のアカウントで書いてください'); end if;
+  if p_date is null or p_date > ts::date then return jsonb_build_object('ok', false, 'error', '先の日付の日報は出せません'); end if;
+  perform pg_advisory_xact_lock(4712, hashtext(u));
+  select to_char("更新日時", 'YYYY-MM-DD"T"HH24:MI:SS') into cur from nippo where "名前" = u and "日付" = p_date;
+  if coalesce(cur, '') <> coalesce(p_base, '') then return jsonb_build_object('ok', false, 'stale', true, 'error', 'この日の日報は、ほかの端末で変わっています'); end if;
+  if p_items is null or jsonb_typeof(p_items) = 'null' then
+    delete from nippo where "名前" = u and "日付" = p_date;
+    return jsonb_build_object('ok', true);
+  end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 30 then return jsonb_build_object('ok', false, 'error', '現場を1件以上（30件まで）入れてください'); end if;
+  for x in select value from jsonb_array_elements(p_items) loop
+    if _t(x, 't1') !~ '^\d\d:[0-5]\d$' or _t(x, 't2') !~ '^\d\d:[0-5]\d$' then return jsonb_build_object('ok', false, 'error', '時刻を入れてください'); end if;
+    m1 := split_part(_t(x, 't1'), ':', 1)::int * 60 + split_part(_t(x, 't1'), ':', 2)::int; m2 := split_part(_t(x, 't2'), ':', 1)::int * 60 + split_part(_t(x, 't2'), ':', 2)::int;
+    if m2 <= m1 or m2 > 34 * 60 then return jsonb_build_object('ok', false, 'error', '終わりの時刻は、始まりより後にしてください'); end if;
+    if _t(x, 'site') = '' or length(_t(x, 'site')) > 80 then return jsonb_build_object('ok', false, 'error', '現場名を入れてください（80文字まで）'); end if;
+    if length(_t(x, 'memo')) > 1000 then return jsonb_build_object('ok', false, 'error', '内容は1000文字までです'); end if;
+    res := res || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('t1', _t(x, 't1'), 't2', _t(x, 't2'), 'site', _t(x, 'site'), 'memo', _t(x, 'memo'),
+      'ev', case when _t(x, 'ev') ~ '^\d{1,15}$' then _t(x, 'ev')::bigint end)));
+  end loop;
+  -- 続けて直しても更新日時が必ず変わるようにする（秒までしか持たないので）
+  if cur is not null and ts <= cur::timestamp then ts := cur::timestamp + interval '1 second'; end if;
+  insert into nippo values (u, p_date, res, ts, ts) on conflict ("名前", "日付") do update set "行" = excluded."行", "更新日時" = excluded."更新日時";
+  return jsonb_build_object('ok', true, 'row', (select jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行",
+    'at', to_char("提出日時", 'YYYY-MM-DD"T"HH24:MI:SS'), 'upd', to_char("更新日時", 'YYYY-MM-DD"T"HH24:MI:SS')) from nippo where "名前" = u and "日付" = p_date));
+end $$;
+
 -- ---------- 呼べる関数を絞る ----------
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function users() to anon;
@@ -877,6 +935,8 @@ grant execute on function whoami(text, text) to anon;
 grant execute on function act(text, text, text, jsonb) to anon;
 grant execute on function link_events(text, date, date) to anon; -- 守っているのは合言葉（点検管理のデータベースから呼ばれる）
 grant execute on function tenken_events(text, date, date) to anon;
+grant execute on function nippo_list(text, date, date) to anon;
+grant execute on function nippo_save(text, date, jsonb, text) to anon;
 grant execute on function gas_sites(text) to anon;
 grant execute on function gas_import(text, jsonb, jsonb, text, text) to anon;
 grant execute on function gas_files(text) to anon;
