@@ -850,7 +850,10 @@ begin
       -- 担当者の部署（重なりなし）。点検管理で並びと色に使う（2026-12-24 Yoko）
       'depts', (select coalesce(jsonb_agg(distinct c."部署"), '[]') from unnest(e."参加者") m join accounts c on c."名前" = m where c."部署" <> '' and coalesce(e."回答" ->> m, '') <> 'no')
     ) order by e."開始", e.id), '[]')
-    from events e where e."開始" < p_to and e."終了" >= p_from and not e."非公開" and not ('会社休日' = any(e."参加者"))));
+    from events e where e."開始" < p_to and e."終了" >= p_from and not e."非公開" and not ('会社休日' = any(e."参加者"))
+      -- 担当者が全員「不参加」の予定は渡さない（2026-12-24 Yoko）。1人でも残っていれば渡す。もともと担当者のいない予定（「検査」だけなど）も渡す
+      and (not exists (select 1 from unnest(e."参加者") m where m <> '検査' and e."回答" ->> m = 'no')
+        or exists (select 1 from unnest(e."参加者") m where m <> '検査' and coalesce(e."回答" ->> m, '') <> 'no'))));
 end $$;
 create or replace function tenken_events(p_pw text, p_from date, p_to date) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a jsonb := _auth_try(p_pw); st int; body text; v jsonb;
