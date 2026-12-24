@@ -1416,22 +1416,22 @@ function nipMissing() {
   return out;
 }
 const nipMin = t => +t.slice(0, 2) * 60 + +t.slice(3);
+const NIP_T1 = '08:50', NIP_T2 = '17:50'; // 会社の勤務時間（2026-12-24 Yoko）。時刻の分からない予定はこれで出す
 // 予定から下書きを作る。非公開・不参加の予定は入れない（日報はほかの人も読むため）
 function nipDraft(d) {
   const l = evList().filter(e => !e['非公開'] && e.mem.includes(DATA.me) && !e.mem.includes(HOLI) && e.ans[DATA.me] !== 'no' && e.d1 <= d && d <= e.d2).map(e => {
     let title = e['件名'] || '', t1 = '', t2 = ''; const name = e['現場名'] ? siteLabel(e['現場名']) : '';
     if (e.t1) {
       if (e.d2 === addDays(e.d1, 1) && e.t2 <= e.t1) { if (d !== e.d1) return null; t1 = e.t1; t2 = p2(+e.t2.slice(0, 2) + 24) + e.t2.slice(2); } // 夜勤は始まった日に 29:00 の形で
-      else { t1 = e.d1 === d ? e.t1 : '09:00'; t2 = e.d2 === d ? e.t2 : '18:00'; if (t2 <= t1) t2 = ''; }
+      else { t1 = e.d1 === d ? e.t1 : NIP_T1; t2 = e.d2 === d ? e.t2 : NIP_T2; if (t2 <= t1) t2 = ''; }
     } else { // 終日の予定：件名の「1740全体勉強会」「AM」「PM」から時刻を拾う
       const m = /^([01]\d|2[0-3])([0-5][05])(?=[^\d年番号])/.exec(title), ap = /[\s　]*(AM|PM|ＡＭ|ＰＭ|午前|午後)[\s　]*$/i.exec(title);
       if (m) { t1 = m[1] + ':' + m[2]; t2 = p2(+m[1] + 1) + ':' + m[2]; title = title.slice(4).replace(/^[\s　]+/, ''); }
-      else if (ap) { const am = /AM|ＡＭ|午前/i.test(ap[1]); t1 = am ? '09:00' : '13:00'; t2 = am ? '12:00' : '18:00'; title = title.slice(0, ap.index); }
+      else if (!ap) { t1 = NIP_T1; t2 = NIP_T2; }
+      else { const am = /AM|ＡＭ|午前/i.test(ap[1]); t1 = am ? NIP_T1 : '13:00'; t2 = am ? '12:00' : NIP_T2; title = title.slice(0, ap.index); }
     }
     return name && title && !title.includes(name) ? { t1, t2, site: name, memo: title, ev: e.id } : { t1, t2, site: title || name, memo: '', ev: e.id };
   }).filter(Boolean);
-  const no = l.filter(x => !x.t1), first = l.filter(x => x.t1).map(x => x.t1).sort()[0] || '18:00';
-  if (no.length === 1 && first > '09:30') { no[0].t1 = '09:00'; no[0].t2 = first < '18:00' ? first : '18:00'; } // 時刻のない予定が1つだけなら、朝から次の予定まで
   return l.sort((a, b) => (a.t1 || '99').localeCompare(b.t1 || '99'));
 }
 const nipBlank = () => ({ t1: '', t2: '', site: '', memo: '' });
