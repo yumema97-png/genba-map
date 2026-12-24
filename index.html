@@ -189,7 +189,10 @@ body.nip #map{display:none}body.nip #nippage{display:block}
 .nt{display:flex;align-items:center;gap:3px}.nt select.f{width:auto;padding:6px 4px}.nt span{margin:0 4px}.nt small{color:var(--muted);font-size:11px;margin-left:6px}.nt .clr{margin-left:auto}
 .nrow textarea{min-height:38px;overflow:hidden;resize:none}
 .ncard{border-bottom:1px solid var(--line);padding:10px 0}.ncard .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:4px}.ncard small{color:var(--muted);font-size:11px}.ncard small.no{color:var(--red)}.ncard .who{cursor:pointer;color:var(--blu)}
+.nbody.wide{max-width:none}.nl mark,.ncard mark{background:#ffe58a;padding:0}.nbar #nip_q{flex-basis:100%}
+.wt.nw{min-width:900px}.wt.nw td{height:46px;padding:4px 5px}.wt.nw td.me{cursor:pointer}.wt.nw th.nm{color:var(--blu);cursor:pointer}.wt.nw thead th.nm{cursor:default}.nwi{margin-bottom:5px;line-height:1.35;overflow-wrap:anywhere}.nwi small{color:var(--muted);display:block;font-size:10.5px}.nwi .m{white-space:pre-wrap;color:#4a4a45;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .nl{display:flex;gap:10px;font-size:13px;padding:3px 0}.nl>span{flex:none;width:104px;color:var(--muted)}.nl .m{white-space:pre-wrap}
+@media (max-width:599px){.nbar{gap:3px;padding:8px 6px}.nbar b{font-size:14px;min-width:80px;white-space:nowrap}.nbar .tg{padding:4px 7px}.nbar .btn.sm{padding:5px 7px}}
 @media (max-width:899px){.nrow input.f,.nrow textarea,.nrow select.f{font-size:16px}}
 .tabs .bdg{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:#d64541;color:#fff;font-size:10px;font-style:normal;text-align:center;margin-left:4px;padding:0 4px;font-weight:700}
 .cbar{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -1459,6 +1462,32 @@ function nipFormHtml() {
     (nipAsk ? `<div class="nst w">${nipAsk === 'redo' ? 'いまの内容を消して、予定から作り直しますか？' : 'この日の日報を取り消しますか？（提出したものが消えます）'}<div class="row" style="margin-top:6px"><button class="btn" data-a="yes">はい</button><button class="btn sub" data-a="no">いいえ</button></div></div>` : '') +
     `<div class="row" style="justify-content:flex-end">${row ? '<button class="btn sub danger" data-a="undo">取り消す</button>' : ''}<button class="btn" id="nip_go"${fut || c.clash || (row && !c.dirty) ? ' disabled' : ''}>${row ? '直して提出' : '提出'}</button></div>${fut ? '<div class="gps" style="text-align:right">先の日付はまだ提出できません</div>' : ''}`;
 }
+// 週の表（人×7日）。週の始まりは予定と同じ設定に合わせる
+const nipWeek = d => { const a = addDays(d, -((dateOf(d).getDay() - calW0() + 7) % 7)); return Array.from({ length: 7 }, (_, i) => addDays(a, i)); };
+function nipWeekHtml(days) {
+  const t = ymdOf(new Date()), dow = (d, s, u) => { const w = dateOf(d).getDay(); return w === 0 || holName(d) ? s : w === 6 ? u : ''; };
+  return `<div class="wwrap"><table class="wt nw"><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === t ? 'td' : dow(d, 'sun', 'sat')}" data-w="${d}" title="${esc(holName(d) || 'この日の全員を見る')}" style="cursor:pointer">${fmtD(d)}</th>`).join('')}</tr></thead><tbody>` +
+    calNames().filter(n => deptOf(n) === NIP_DEPT).map(n => `<tr><th class="nm" data-p="${esc(n)}" title="この人の1か月を見る">${esc(n)}</th>${days.map(d => { const r = nipRow(n, d); return `<td class="${dow(d, 'wsun', 'wsat')}" data-w="${d}" data-n="${esc(n)}">${r ? r.items.map(x => `<div class="nwi"><small>${nipT(x.t1)}〜${nipT(x.t2)}</small><b>${esc(x.site)}</b>${x.memo ? `<div class="m">${esc(x.memo)}</div>` : ''}</div>`).join('') : ''}</td>`; }).join('')}</tr>`).join('') + '</tbody></table></div>';
+}
+// 検索（現場名・内容・名前。空白で区切ると全部含むもの）。まず直近3か月を読み、「もっと前」で3か月ずつさかのぼる
+let nipQ = '', nipQOn = false, nipHit = null, nipLim = 100;
+const nipNorm = s => String(s || '').normalize('NFKC').toLowerCase();
+function nipMore() {
+  if (!nipHit) nipHit = { from: addDays(ymdOf(new Date()), 1), rows: [], me: DATA.me };
+  const h = nipHit, to = h.from, from = addDays(to, -92); if (h.busy) return; h.busy = true; h.err = ''; nipRes();
+  rpc('nippo_list', { p_pw: store.get('pw'), p_from: from, p_to: to }).then(j => { if (j.ok) { h.from = from; h.rows = h.rows.concat(j.rows.reverse()); } else h.err = j.error; }, () => { h.err = '通信できません'; })
+    .then(() => { h.busy = false; if (h === nipHit) nipRes(); });
+}
+function nipResHtml() {
+  const h = nipHit || { rows: [] }, ws = nipQ.split(/[\s　]+/).filter(Boolean), nw = ws.map(nipNorm);
+  if (!ws.length) return '<div class="nst">現場名・内容・名前で探せます。空白で区切ると、全部を含むものに絞ります</div>';
+  const re = new RegExp('(' + ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi'), mk = s => String(s || '').split(re).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('');
+  const l = h.rows.flatMap(r => { const it = r.items.filter(x => { const s = nipNorm([r.name, x.site, x.memo].join('\n')); return nw.every(w => s.includes(w)); }); return it.length ? [{ r, it }] : []; });
+  return (h.err ? `<div class="nst w">${esc(h.err)}</div>` : '') + `<div class="gps">${h.busy ? '探しています…' : `${l.reduce((n, x) => n + x.it.length, 0)}件（${fmtDT(h.from)} から今日まで）`}</div>` +
+    l.slice(0, nipLim).map(({ r, it }) => `<div class="ncard"><div class="h"><b class="who" data-w="${r.d}" data-n="${esc(r.name)}" title="この日の日報を開く">${r.d.slice(0, 4) !== ymdOf(new Date()).slice(0, 4) ? r.d.slice(0, 4) + '/' : ''}${fmtD(r.d)}　${mk(r.name)}</b></div>${it.map(x => `<div class="nl"><span>${nipT(x.t1)}〜${nipT(x.t2)}</span><div><b>${mk(x.site)}</b>${x.memo ? `<div class="m">${mk(x.memo)}</div>` : ''}</div></div>`).join('')}</div>`).join('') +
+    `<div class="row" style="margin-top:12px;justify-content:center">${l.length > nipLim ? '<button class="btn sub" data-a="lim">続きを出す</button>' : ''}<button class="btn sub" data-a="more"${h.busy ? ' disabled' : ''}>もっと前の3か月も探す</button></div>`;
+}
+const nipRes = () => { const x = $('#nip_res'); if (x) x.innerHTML = nipResHtml(); };
 function renderNip() {
   if (!DATA) return;
   const t = ymdOf(new Date()), ok = nipOk();
@@ -1469,21 +1498,28 @@ function renderNip() {
   const P = $('#nippage'); if (!ok || !document.body.classList.contains('nip')) return;
   if (nipBusy()) return; // 入力中は描き直さない
   if (!nipCan() && nipView === 'me') nipView = 'all';
-  const m = nipDay.slice(0, 7), b = nipMon(m); nipNeed(m);
+  const m = nipDay.slice(0, 7), week = nipView === 'week', days = week ? nipWeek(nipDay) : [], b = nipMon(m); nipNeed(m);
+  if (nipHit && nipHit.me !== DATA.me) { nipHit = null; nipQ = ''; nipQOn = false; }
+  if (week) [days[0], days[6]].forEach(d => nipNeed(d.slice(0, 7)));
   const who = nipView.startsWith('p:') ? nipView.slice(2) : '';
   if (nipCur && (nipCur.d !== nipDay || !nipCur.dirty)) nipCur = null; // 書きかけでなければ、いつも新しい中身から作る
   let body;
-  if (!b.rows && !b.err) body = '<div class="nst">読み込み中…</div>';
+  if (nipQOn) { body = '<div id="nip_res"></div>'; if (!nipHit) nipMore(); }
+  else if (week ? days.some(d => { const x = nipMon(d.slice(0, 7)); return !x.rows && !x.err; }) : !b.rows && !b.err) body = '<div class="nst">読み込み中…</div>';
+  else if (week) body = nipWeekHtml(days);
   else if (nipView === 'me') { if (!nipCur) nipOpen(nipDay); body = nipFormHtml(); }
   else if (who) { const l = (b.rows || []).filter(r => r.name === who).reverse(); body = `<div class="row" style="margin-bottom:8px"><button class="btn sub sm" data-a="back">‹ 全員に戻る</button><b>${esc(who)}　${l.length}日ぶん</b></div>` + (l.map(r => `<div class="ncard"><div class="h"><b>${fmtD(r.d)}</b><small>${nipAt(r)}</small></div>${nipLines(r)}</div>`).join('') || '<div class="nst">この月の日報はありません</div>'); }
   else body = calNames().filter(n => deptOf(n) === NIP_DEPT).map(n => { const r = nipRow(n, nipDay); return `<div class="ncard"><div class="h"><b class="who" data-p="${esc(n)}" title="この人の1か月を見る">${esc(n)}</b><small${r ? '' : ' class="no"'}>${r ? nipAt(r) : 'まだ出ていません'}</small></div>${r ? nipLines(r) : ''}</div>`; }).join('');
-  if (b.err && nipView !== 'me') body = `<div class="nst w">${esc(b.err)}</div>` + body;
+  const er = week ? days.map(d => nipMon(d.slice(0, 7)).err).find(Boolean) : b.err;
+  if (er && nipView !== 'me' && !nipQOn) body = `<div class="nst w">${esc(er)}</div>` + body;
   const wd = dateOf(nipDay).getDay(), red = wd === 0 || holName(nipDay);
-  P.innerHTML = `<div class="hbar nbar"><button class="btn sub sm" data-a="prev" aria-label="前へ">‹</button>${who ? `<b>${+m.slice(0, 4)}年${+m.slice(5)}月</b>` : `<b style="${red ? 'color:var(--red)' : wd === 6 ? 'color:var(--blu)' : ''}">${fmtD(nipDay)}</b>`}<button class="btn sub sm" data-a="next" aria-label="次へ">›</button><button class="btn sub sm" data-a="today">今日</button>` +
-    `<span style="flex:1"></span>${nipCan() ? `<span class="tg${nipView === 'me' ? ' on' : ''}" data-v="me">自分</span>` : ''}<span class="tg${nipView !== 'me' ? ' on' : ''}" data-v="all">全員</span></div>` +
-    `<div class="nbody">${nipView === 'me' && miss.length ? `<div class="nst w">まだ出していない日：${miss.map(d => `<button class="btn sub sm" data-d="${d}">${fmtD(d)}</button>`).join(' ')}</div>` : ''}${holName(nipDay) && !who ? `<div class="gps" style="margin-bottom:6px">${esc(holName(nipDay))}</div>` : ''}${body}</div>` +
+  P.innerHTML = `<div class="hbar nbar"><button class="btn sub sm" data-a="prev" aria-label="前へ">‹</button>${who ? `<b>${+m.slice(0, 4)}年${+m.slice(5)}月</b>` : week ? `<b>${days.filter((d, i) => i % 6 === 0).map(d => `${+d.slice(5, 7)}/${+d.slice(8)}`).join('〜')}</b>` : `<b style="${red ? 'color:var(--red)' : wd === 6 ? 'color:var(--blu)' : ''}">${fmtD(nipDay)}</b>`}<button class="btn sub sm" data-a="next" aria-label="次へ">›</button><button class="btn sub sm" data-a="today">今日</button>` +
+    `<span style="flex:1"></span>${nipCan() ? `<span class="tg${nipView === 'me' ? ' on' : ''}" data-v="me">自分</span>` : ''}<span class="tg${nipView !== 'me' && !week ? ' on' : ''}" data-v="all">全員</span><span class="tg${week ? ' on' : ''}" data-v="week">週</span><button class="btn sm${nipQOn ? '' : ' sub'}" data-a="find" title="日報を探す" aria-label="日報を探す"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:block"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>${nipQOn ? `<input type="search" id="nip_q" class="f" placeholder="日報を検索（現場名・内容・名前）" value="${esc(nipQ)}">` : ''}</div>` +
+    `<div class="nbody${week && !nipQOn ? ' wide' : ''}">${nipView === 'me' && !nipQOn && miss.length ? `<div class="nst w">まだ出していない日：${miss.map(d => `<button class="btn sub sm" data-d="${d}">${fmtD(d)}</button>`).join(' ')}</div>` : ''}${holName(nipDay) && !who && !week && !nipQOn ? `<div class="gps" style="margin-bottom:6px">${esc(holName(nipDay))}</div>` : ''}${body}</div>` +
     `<datalist id="nip_sites">${[...new Set(['社内業務', ...Object.values(nipBox).flatMap(x => x.rows || []).filter(r => r.name === DATA.me).reverse().flatMap(r => r.items.map(x => x.site)), ...DATA.sitesX.filter(s => s.cat !== '完成済').map(s => s.alias || s['現場名'])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
   P.querySelectorAll('textarea').forEach(nipGrow);
+  if (nipQOn) nipRes();
+  if (week && !nipQOn) { const th = P.querySelector('.nw th.td'), w = P.querySelector('.wwrap'); if (th && w && w.scrollWidth > w.clientWidth) w.scrollLeft = Math.max(0, th.offsetLeft - 68 - 60); }
 }
 const nipBusy = () => { const a = document.activeElement, P = $('#nippage'); return !!(a && P && document.body.classList.contains('nip') && P.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); };
 const nipGrow = x => { x.style.height = 'auto'; x.style.height = Math.max(38, x.scrollHeight + 2) + 'px'; };
@@ -1496,7 +1532,7 @@ async function nipSend(items) { // items＝null なら取り消し
     if (me !== DATA.me) return;
     if (j.stale) { nipKeep(); await nipNeed(m, true); if (nipCur === c) c.clash = true; toast(j.error); nipRe(); return; }
     if (!j.ok) throw new Error(j.error || '失敗');
-    nipDrop(c.d); const b = nipMon(m); nipBox[m] = { ...b, rows: (b.rows || []).filter(r => !(r.name === me && r.d === c.d)).concat(j.row || []) };
+    nipDrop(c.d); nipHit = null; const b = nipMon(m); nipBox[m] = { ...b, rows: (b.rows || []).filter(r => !(r.name === me && r.d === c.d)).concat(j.row || []) };
     if (nipCur === c) nipCur = null; toast(items ? '日報を提出しました' : '日報を取り消しました'); nipRe();
   } catch (e) { toast(/fetch|network|load failed/i.test(e.message) ? '通信できません。書いた内容はこの端末に残っています' : e.message); if (go) go.disabled = false; }
   finally { c.busy = false; }
@@ -1516,16 +1552,22 @@ function nipSubmit() {
     else { const f = k.slice(0, 2), h = r.querySelector(`[data-k="${f}h"]`).value; x[f] = h ? h + ':' + r.querySelector(`[data-k="${f}m"]`).value : ''; r.querySelector('small').textContent = nipNote(x); }
     if (k === 'memo') nipGrow(ev.target);
     r.classList.remove('bad'); nipKeep(); const go = $('#nip_go'); if (go && !nipCur.clash && nipDay <= ymdOf(new Date())) go.disabled = false; };
+  P.addEventListener('input', ev => { if (ev.target.id === 'nip_q') { nipQ = ev.target.value.trim(); nipLim = 100; nipRes(); } });
   P.addEventListener('input', edit); P.addEventListener('change', edit);
   P.addEventListener('click', ev => {
-    const b = ev.target.closest('[data-a],[data-d],[data-v],[data-p],#nip_go'); if (!b) return; const a = b.dataset.a, c = nipCur, who = nipView.startsWith('p:');
+    const b = ev.target.closest('[data-a],[data-d],[data-v],[data-p],[data-w],#nip_go'); if (!b) return; const a = b.dataset.a, c = nipCur, who = nipView.startsWith('p:');
     if (b.id === 'nip_go') return nipSubmit();
     if (b.dataset.d) return nipGo(b.dataset.d);
+    if (b.dataset.w) { nipQOn = false; nipView = b.dataset.n === DATA.me && nipCan() ? 'me' : 'all'; return nipGo(b.dataset.w); } // 週の表・検索の結果を押すとその日へ
+    if (a === 'find') { nipQOn = !nipQOn; if (nipQOn) nipHit = null; nipRe(); if (nipQOn) $('#nip_q').focus(); return; }
+    if (a === 'more') return nipMore();
+    if (a === 'lim') { nipLim += 100; return nipRes(); }
+    if (b.dataset.v || b.dataset.p || a === 'prev' || a === 'next' || a === 'today') nipQOn = false;
     if (b.dataset.v) { nipView = b.dataset.v; nipAsk = ''; return nipRe(); }
     if (b.dataset.p) { nipView = 'p:' + b.dataset.p; return nipRe(); }
     if (a === 'back') { nipView = 'all'; return nipRe(); }
     if (a === 'today') return nipGo(ymdOf(new Date()));
-    if (a === 'prev' || a === 'next') { const s = a === 'prev' ? -1 : 1; return nipGo(who ? ymdOf(new Date(+nipDay.slice(0, 4), +nipDay.slice(5, 7) - 1 + s, 1)) : addDays(nipDay, s)); }
+    if (a === 'prev' || a === 'next') { const s = a === 'prev' ? -1 : 1; return nipGo(who ? ymdOf(new Date(+nipDay.slice(0, 4), +nipDay.slice(5, 7) - 1 + s, 1)) : addDays(nipDay, nipView === 'week' ? 7 * s : s)); }
     if (a === 'add' || a === 'in') { const e = c.items.map(x => x.t2).filter(Boolean).sort().pop() || ''; c.items.push({ ...nipBlank(), t1: e, site: a === 'in' ? '社内業務' : '' }); nipKeep(); nipRe(); const r = [...P.querySelectorAll('.nrow')].pop(); r.scrollIntoView({ block: 'center' }); if (a === 'add') r.querySelector('[data-k="site"]').focus(); return; }
     if (a === 'del') { c.items.splice(+b.closest('.nrow').dataset.i, 1); if (!c.items.length) c.items.push(nipBlank()); nipKeep(); return nipRe(); }
     if (a === 'redo' || a === 'undo') { nipAsk = a; return nipRe(); }
