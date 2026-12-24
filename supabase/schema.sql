@@ -846,7 +846,9 @@ begin
       'd1', to_char(e."開始", 'YYYY-MM-DD'), 'd2', to_char(e."終了", 'YYYY-MM-DD'),
       't1', case when e."終日" then '' else to_char(e."開始", 'HH24:MI') end, 't2', case when e."終日" then '' else to_char(e."終了", 'HH24:MI') end,
       -- 「検査」は人ではないので外す。不参加と答えた人も外す
-      'people', (select coalesce(jsonb_agg(m order by o), '[]') from unnest(e."参加者") with ordinality t(m, o) where m <> '検査' and coalesce(e."回答" ->> m, '') <> 'no')
+      'people', (select coalesce(jsonb_agg(m order by o), '[]') from unnest(e."参加者") with ordinality t(m, o) where m <> '検査' and coalesce(e."回答" ->> m, '') <> 'no'),
+      -- 担当者の部署（重なりなし）。点検管理で並びと色に使う（2026-12-24 Yoko）
+      'depts', (select coalesce(jsonb_agg(distinct c."部署"), '[]') from unnest(e."参加者") m join accounts c on c."名前" = m where c."部署" <> '' and coalesce(e."回答" ->> m, '') <> 'no')
     ) order by e."開始", e.id), '[]')
     from events e where e."開始" < p_to and e."終了" >= p_from and not e."非公開" and not ('会社休日' = any(e."参加者"))));
 end $$;
