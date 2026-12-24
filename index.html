@@ -224,7 +224,7 @@ body.cal header .chip[data-c],body.cal #unvisited,body.cal #firechip,body.cal #m
 .wwrap{overflow:auto}
 .ec.tk{--c:#0f766e}.ec.tk.pend{border-style:dashed}
 .wt tr.tkhead th{background:#e3f1ef;color:#0f766e;font-size:11px;text-align:left;font-weight:600;padding:3px 6px}.wt tr.tkhead th span{position:sticky;left:6px}
-.wt tr.tkrow th.nm{color:#0f766e;font-size:11px}.wt tr.tkrow td{height:30px;cursor:default;padding-bottom:3px}
+.wt tr.tkhead.own th{background:#eef0f4;color:var(--fg)}.wt tr.tkrow th.nm{color:#0f766e;font-size:11px}.wt tr.tkrow td{height:30px;cursor:default;padding-bottom:3px}
 /* 日：1人の1日を時間軸で（KANNA の「日」と同じ形。Yoko 12/22） */
 .dwrap{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--panel)}
 .dhead{position:sticky;top:0;z-index:3;background:#f6f5f0;border-bottom:1px solid var(--line);display:flex}
@@ -816,19 +816,23 @@ let tkOn = store.get('caltk') !== '0', tkBox = {}, tkMe = '';
 const TK_KEEP = 5 * 60000, TK_RETRY = 60000;
 const tkOk = () => !!DATA && !WORKER && !DATA.viewAs;
 const tkMon = m => { if (tkMe !== (DATA && DATA.me)) { tkBox = {}; tkMe = DATA && DATA.me; } return tkBox[m] || {}; }; // 人が替わったら捨てる
-function tkNeed(m) { // m＝YYYY-MM
-  if (!tkOn || !tkOk()) return;
+let tkFill = null; // 設定の「メンテナンス部の表示」を開いている間、届いた名前を足す
+function tkNeed(m, force) { // m＝YYYY-MM。force＝「点検」をしまっていても読む（設定の画面用）
+  if ((!tkOn && !force) || !tkOk()) return;
   const b = tkMon(m), age = Date.now() - (b.at || 0); if (b.busy || (b.at && age < (b.err ? TK_RETRY : TK_KEEP))) return;
   const me = tkMe, box = tkBox, nx = new Date(+m.slice(0, 4), +m.slice(5, 7), 1);
   box[m] = { ...b, busy: true };
   rpc('tenken_events', { p_pw: store.get('pw'), p_from: m + '-01', p_to: ymdOf(nx) })
     .then(j => { box[m] = j.ok ? { at: Date.now(), list: j.events || [] } : { at: Date.now(), list: b.list, err: j.error || '点検管理の予定を読めませんでした' }; })
     .catch(() => { box[m] = { at: Date.now(), list: b.list, err: '点検管理の予定を読めませんでした' }; })
-    .then(() => { if (box !== tkBox || me !== (DATA && DATA.me)) return; renderCal(); if (tkDay && tkDay.slice(0, 7) === m && $('#tkday')) $('#tkday').innerHTML = tkDayHtml(tkDay), tkBind($('#tkday')); });
+    .then(() => { if (box !== tkBox || me !== (DATA && DATA.me)) return; renderCal(); if (tkFill) tkFill(); if (tkDay && tkDay.slice(0, 7) === m && $('#tkday')) $('#tkday').innerHTML = tkDayHtml(tkDay), tkBind($('#tkday')); });
 }
 const tkList = m => (tkOn && tkOk() && tkMon(m).list) || [];
 const tkOnDay = d => tkList(d.slice(0, 7)).filter(e => e.d1 <= d && d <= e.d2).sort((x, y) => (x.t1 || '').localeCompare(y.t1 || ''));
 const tkNames = e => (e.people || []).map(n => n.replace(/×\d+$/, '')); // 外注は「名前×人数」で来る
+const TK_NONE = '担当なし', tkWho = e => { const n = tkNames(e); return n.length ? n : [TK_NONE]; };
+const tkPref = k => { const c = DATA && DATA.prefs && DATA.prefs.tk; return c && c[k] !== undefined ? c[k] : null; }; // ｛order, hide, top｝。アカウントごと
+const tkSort = ns => { const o = tkPref('order') || [], i = n => { const x = o.indexOf(n); return x < 0 ? o.length + (n === TK_NONE ? 1 : 0) : x; }; return [...ns].sort((a, z) => i(a) - i(z) || a.localeCompare(z, 'ja')); }; // 決めた順→決めていない人は五十音で下
 const tkWhen = e => fmtD(e.d1) + (e.t1 ? ` ${e.t1}〜${e.d2 !== e.d1 ? fmtD(e.d2) + ' ' : ''}${e.t2}` : e.d2 !== e.d1 ? '〜' + fmtD(e.d2) : '　終日');
 const tkSub = e => [e.team, e.type !== e.title ? e.type : '', e.tentative ? '仮予定' : ''].filter(Boolean).join('・');
 const tkChip = (e, d) => `<div class="ec tk${e.tentative ? ' pend' : ''}" data-tk="${esc(e.id)}" title="${esc(e.title)}（${esc((e.people || []).join('、') || '担当なし')}）">${e.t1 && e.d1 === d ? e.t1 + ' ' : ''}${e.tentative ? '仮 ' : ''}${esc(e.title)}</div>`;
@@ -848,10 +852,10 @@ function openTk(id) { // 点検の予定の中身（見るだけ。直すとき�
 }
 function tkRows(days, wk) { // 「全員」の表の下に付ける行（点検の担当者ごと）
   const m = days[0].slice(0, 7), b = tkMon(m), l = tkList(m).filter(e => e.d1 <= days[days.length - 1] && e.d2 >= days[0]);
-  const names = [...new Set(l.flatMap(tkNames))].sort((a, z) => a.localeCompare(z, 'ja')), none = l.some(e => !tkNames(e).length);
+  const hid = calGrpNow() === '' ? tkPref('hide') || [] : [], names = tkSort([...new Set(l.flatMap(tkWho))]).filter(n => !hid.includes(n)); // 出さない人が効くのは「自分の並び」だけ（自分たちの表と同じ）
   const row = (n, hit) => `<tr class="tkrow"><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}">${tkOnDay(d).filter(hit).map(e => tkChip(e, d)).join('')}</td>`).join('')}</tr>`;
   return `<tr class="tkhead"><th colspan="${days.length + 1}"><span>点検管理（メンテナンス部）　${b.err ? esc(b.err) : b.list ? (l.length ? '見るだけ' : 'この月の予定はありません') : '読み込み中…'}</span></th></tr>` +
-    names.map(n => row(n, e => tkNames(e).includes(n))).join('') + (none ? row('担当なし', e => !tkNames(e).length) : '');
+    names.map(n => row(n, e => tkWho(e).includes(n))).join('');
 }
 function renderCal() {
   if (!DATA || !$('#calpage')) return;
@@ -925,11 +929,13 @@ function renderCal() {
     const showTk = tkOn && tkOk() && (grp === '' || grp === 'all' || grp === 'tk'); if (showTk) tkNeed(mon);
     let names = grp === 'tk' ? [] : grp === 'all' ? calNames() : grp ? calNames().filter(n => deptOf(n) === grp.slice(2)) : calNames().filter(n => !hid.includes(n));
     const showInsp = calSites && (grp === '' || grp === 'all' || grp === 'd:業務部'); // 検査の行は業務部の検査なので、ほかの部署だけを見ているときは出さない
+    const tkTop = showTk && grp !== 'tk' && !!tkPref('top');
     body = `<div class="wwrap"><table class="wt${mp ? ' mp' : ''}"${mp ? ` style="min-width:${68 + days.length * 92}px"` : ''}><thead><tr><th class="nm"></th>${days.map(d => `<th class="${d === today ? 'td' : dcls(d).trim()}" data-hd="${d}" style="cursor:pointer" title="${esc(holName(d))}">${mp ? '' : +d.slice(5, 7) + '/'}${+d.slice(8, 10)}（${WD[dateOf(d).getDay()]}）${holName(d) ? `<div style="font-size:10px;font-weight:400">${esc(holName(d))}</div>` : ''}</th>`).join('')}</tr></thead><tbody>` +
+      (tkTop ? tkRows(days, wk) + `<tr class="tkhead own"><th colspan="${days.length + 1}"><span>社内ポータルの予定</span></th></tr>` : '') +
       (showInsp ? `<tr><th class="nm" style="color:#b3261e">${INSP}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${INSP}">${dayItems(d, INSP).map(e => evChip(e, d, INSP)).join('')}${sds.filter(x => x.d1 === d).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>` : '') +
       names.map(n => `<tr><th class="nm">${esc(n)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-m="${esc(n)}">${dayItems(d, n).map(e => evChip(e, d, n)).join('')}</td>`).join('')}</tr>`).join('') +
       (grp === '' || grp === 'all' ? facList().map(f => `<tr class="facrow"><th class="nm" title="${f.nodup ? '同じ時間に重ねて入れられません' : ''}">${esc(f.name)}</th>${days.map(d => `<td class="${wk(d).trim()}" data-d="${d}" data-f="${esc(f.name)}">${evs.filter(e => e.d1 <= d && d <= e.d2 && e.fac.includes(f.name)).sort(byT).map(e => evChip(e, d)).join('')}</td>`).join('')}</tr>`).join('') : '') +
-      (showTk ? tkRows(days, wk) : '') +
+      (showTk && !tkTop ? tkRows(days, wk) : '') +
       `</tbody></table></div>${names.length || grp === 'tk' ? '' : '<div style="padding:14px;color:var(--muted)">表示する人がいません（右上の「⚙設定」→ 予定の表示 で選んでください）</div>'}`;
   }
   if (calQ) {
@@ -1279,16 +1285,9 @@ async function answerEv(id, ans) {
   try { await post({ action: 'answerEvent', id, ans }); toast(ans === 'yes' ? '参加で答えました' : ans === 'no' ? '不参加で答えました' : '未定に戻しました'); await load(true); return true; }
   catch (err) { toast(err.message); return false; }
 }
-// 月（人別）に並べる人を選ぶ（この端末で覚える）
-function openCalWho() {
-  flushFlags(); cancelPick(); curSite = null;
-  const hid = calHidden();
-  $('#s_title').innerHTML = '表示する人<small>人別の表に並べる人と順番。アカウントごとに覚えます（スマホでもPCでも同じ並び）</small>';
-  $('#s_body').innerHTML = `<div class="sec"><div id="cw_list">${calNames().map(n => `<div class="wrow" data-n="${esc(n)}"><span class="grip" title="つかんで上下に動かす">≡</span><label><input type="checkbox"${hid.includes(n) ? '' : ' checked'}> ${esc(n)}</label><button class="btn sub sm" data-mv="-1">↑</button><button class="btn sub sm" data-mv="1">↓</button></div>`).join('')}</div>
-    <div class="gps" style="margin:6px 0">左の ≡ をつかんで上下に動かすと並べ替えられます（↑↓でも1つずつ動かせます）。チェックを外した人は出ません（検査の行はいつも一番上）</div>
-    <div class="row" style="justify-content:space-between"><label style="font-size:13px"><input type="checkbox" id="cw_sun"${calW0() === 0 ? ' checked' : ''}> 週を日曜から始める</label><button class="btn" id="cw_ok">決定</button></div></div>`;
-  $('#sheet').classList.add('open');
-  $('#cw_list').onclick = ev => {
+// 並べ替えの一覧（≡ をつかむ・↑↓）。「表示する人」と「メンテナンス部の表示」で使う
+function bindOrder(list) {
+  list.onclick = ev => {
     const b = ev.target.closest('[data-mv]'); if (!b) return;
     const r = b.closest('.wrow');
     if (b.dataset.mv === '-1') { if (r.previousElementSibling) r.parentNode.insertBefore(r, r.previousElementSibling); }
@@ -1296,9 +1295,8 @@ function openCalWho() {
   };
   // ≡ をつかんで上下に動かす（マウスでも指でも）。指の下にある行の上半分なら前、下半分なら後ろへ入れる。
   // 動きは document で受ける：行を入れ替えると ≡ 自身がいったん画面から外れるので、≡ に付けた受け口（ポインターのキャプチャ）だと最初の入れ替えで切れてしまう
-  const list = $('#cw_list');
-  list.querySelectorAll('.grip').forEach(g => g.onpointerdown = ev => {
-    if (ev.button > 0) return;
+  list.onpointerdown = ev => { // 行は後から増えることがあるので、一覧で受ける
+    const g = ev.target.closest('.grip'); if (!g || ev.button > 0) return;
     ev.preventDefault(); const row = g.closest('.wrow'); row.classList.add('drag'); list.style.userSelect = 'none';
     const move = e2 => {
       e2.preventDefault();
@@ -1309,7 +1307,19 @@ function openCalWho() {
     };
     const up = () => { row.classList.remove('drag'); list.style.userSelect = ''; document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); };
     document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
-  });
+  };
+}
+const ordRow = (n, on) => `<div class="wrow" data-n="${esc(n)}"><span class="grip" title="つかんで上下に動かす">≡</span><label><input type="checkbox"${on ? ' checked' : ''}> ${esc(n)}</label><button class="btn sub sm" data-mv="-1">↑</button><button class="btn sub sm" data-mv="1">↓</button></div>`;
+// 月（人別）に並べる人を選ぶ（この端末で覚える）
+function openCalWho() {
+  flushFlags(); cancelPick(); curSite = null;
+  const hid = calHidden();
+  $('#s_title').innerHTML = '表示する人<small>人別の表に並べる人と順番。アカウントごとに覚えます（スマホでもPCでも同じ並び）</small>';
+  $('#s_body').innerHTML = `<div class="sec"><div id="cw_list">${calNames().map(n => ordRow(n, !hid.includes(n))).join('')}</div>
+    <div class="gps" style="margin:6px 0">左の ≡ をつかんで上下に動かすと並べ替えられます（↑↓でも1つずつ動かせます）。チェックを外した人は出ません（検査の行はいつも一番上）</div>
+    <div class="row" style="justify-content:space-between"><label style="font-size:13px"><input type="checkbox" id="cw_sun"${calW0() === 0 ? ' checked' : ''}> 週を日曜から始める</label><button class="btn" id="cw_ok">決定</button></div></div>`;
+  $('#sheet').classList.add('open');
+  bindOrder($('#cw_list'));
   $('#cw_ok').onclick = () => {
     const rows = [...$('#cw_list').querySelectorAll('.wrow')];
     const cal = { order: rows.map(r => r.dataset.n), hide: rows.filter(r => !r.querySelector('input').checked).map(r => r.dataset.n), w0: $('#cw_sun').checked ? 0 : 1 };
@@ -1319,6 +1329,31 @@ function openCalWho() {
     if (DATA.viewAs) { renderCal(); return; } // 見え方の表示中は保存しない
     DATA.prefs = prefs; renderCal();
     post({ action: 'savePrefs', prefs }).then(() => saveCache()).catch(err => toast('並び順をサーバーに保存できませんでした（この端末には覚えました）：' + err.message));
+  };
+}
+// メンテナンス部（点検）の行の順番・出す人・出す場所（⚙設定 → 予定の表示。2026-12-24 Yoko）。アカウントごと（prefs.tk）
+function openTkWho() {
+  flushFlags(); cancelPick(); curSite = null;
+  const ms = [...new Set([calDay.slice(0, 7), ymdOf(new Date()).slice(0, 7)])], hid = tkPref('hide') || []; // 名前は点検の予定から拾う（向こうの名簿は持っていない）
+  $('#s_title').innerHTML = 'メンテナンス部（点検）の表示<small>点検管理の担当者の順番と、出す人。アカウントごとに覚えます（スマホでもPCでも同じ並び）</small>';
+  $('#s_body').innerHTML = `<div class="sec"><label class="fl2">「全員」の表で出す場所<select class="f" id="tw_top"><option value="">自分たちの予定の下</option><option value="1"${tkPref('top') ? ' selected' : ''}>自分たちの予定の上</option></select></label></div>
+    <div class="sec"><div id="tw_list"></div><div class="gps" id="tw_msg"></div>
+    <div class="gps" style="margin:6px 0">左の ≡ をつかんで上下に動かすと並べ替えられます（↑↓でも1つずつ動かせます）。チェックを外した人は「自分の並び」に出ません（「全部の部署」「メンテナンス部（点検）」には出ます）。新しい担当者は、予定が入ると一番下に増えます</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="tw_ok">決定</button></div></div>`;
+  $('#sheet').classList.add('open');
+  const list = $('#tw_list'); bindOrder(list);
+  tkFill = () => { // 予定が後から届いたら、まだ無い名前だけ下に足す（並べ替えの途中を崩さない）
+    if (!list.isConnected) { tkFill = null; return; }
+    const have = [...list.children].map(x => x.dataset.n), bs = ms.map(tkMon), err = bs.map(b => b.err).find(Boolean);
+    list.insertAdjacentHTML('beforeend', tkSort([...new Set([...(tkPref('order') || []), ...Object.values(tkBox).flatMap(b => b.list || []).flatMap(tkWho)])]).filter(n => !have.includes(n)).map(n => ordRow(n, !hid.includes(n))).join(''));
+    $('#tw_msg').textContent = err || (bs.some(b => !b.list) ? '読み込み中…' : list.children.length ? '' : '点検の予定がまだありません');
+  };
+  ms.forEach(m => tkNeed(m, true)); tkFill();
+  $('#tw_ok').onclick = () => {
+    const rows = [...list.children], tk = { order: rows.map(x => x.dataset.n), hide: rows.filter(x => !x.querySelector('input').checked).map(x => x.dataset.n), top: $('#tw_top').value === '1' };
+    const old = DATA.prefs, prefs = { ...(old || {}), tk };
+    $('#sheet').classList.remove('open'); DATA.prefs = prefs; renderCal();
+    post({ action: 'savePrefs', prefs }).then(() => { saveCache(); toast('決めました'); }).catch(err => { DATA.prefs = old; renderCal(); toast('保存できませんでした：' + err.message); });
   };
 }
 // 物件の詳細に出す「この物件の予定」
@@ -1770,11 +1805,10 @@ function openSettings() {
   const line = (t, id, b) => `<div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">${t}</span><button class="btn sub" id="${id}">${b}</button></div>`;
   $('#s_title').innerHTML = '設定';
   $('#s_body').innerHTML = `<div class="sec"${myTabs().length < 2 ? ' style="display:none"' : ''}><h3>最初に開く画面</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">アプリを開いたときに出す画面${WORKER ? '（この端末で覚えます）' : '（アカウントごとに覚えます）'}</span><select id="st_start" class="f" style="width:auto">${START_TABS.filter(x => myTabs().includes(x[0])).map(([k, t]) => `<option value="${k}"${k === startTab() ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>` +
-    (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}</div>`) +
+    (WORKER ? '' : `<div class="sec"><h3>予定の表示</h3>${line('人別の表に並べる人と順番、週の始まり（アカウントごとに覚えます）', 'st_who', '変更する')}${tkOk() ? '<div style="height:10px"></div>' + line('メンテナンス部（点検）の担当者の順番、出す人、出す場所', 'st_tk', '変更する') : ''}</div>`) +
     (holiOk() ? `<div class="sec"><h3>会社休日</h3>${line('会社の休日を決める（全員のカレンダーでその日が赤くなります）', 'st_holi', '開く')}</div>` : '') +
     (FAC_ON && ADMIN && !WORKER && !DATA.viewAs ? `<div class="sec"><h3>車・会議室</h3>${line('予定に付けられる車・会議室を足す・消す', 'st_fac', '開く')}</div>` : '') +
     (!WORKER && !DATA.viewAs ? `<div class="sec"><h3>アカウント</h3>${line(ADMIN ? 'アカウントの追加・変更・削除、パスワードの再発行' : 'アカウントの追加（変更・削除・パスワードの再発行は、管理の印がある人だけ）', 'st_acc', '開く')}</div>` : '') +
-    (WORKER ? '' : `<div class="sec"><h3>ほかのアプリ</h3><div class="row" style="justify-content:space-between"><span style="flex:1;min-width:170px">点検管理（メンテナンス部）。別のアプリなので、ログインは向こうのものです</span><a class="btn sub" href="${MENTE_URL}" target="_blank" rel="noopener" style="text-decoration:none">開く</a></div></div>`) +
     `<div class="sec"><h3>パスワード</h3><label class="fl2">今のパスワード<input class="f" id="pw_cur" type="password" autocomplete="current-password"></label>
       <label class="fl2">新しいパスワード（6文字以上）<input class="f" id="pw_new" type="password" autocomplete="new-password"></label>
       <label class="fl2">新しいパスワード（もう一度）<input class="f" id="pw_new2" type="password" autocomplete="new-password"></label>
@@ -1791,6 +1825,7 @@ function openSettings() {
     post({ action: 'savePrefs', prefs }).then(() => { saveCache(); toast(`次から「${nm}」で開きます`); }).catch(err => toast('サーバーに保存できませんでした（この端末には覚えました）：' + err.message));
   };
   if ($('#st_who')) $('#st_who').onclick = openCalWho;
+  if ($('#st_tk')) $('#st_tk').onclick = openTkWho;
   if ($('#st_holi')) $('#st_holi').onclick = () => openHoli();
   if ($('#st_acc')) $('#st_acc').onclick = () => openAdmin(); // 引数なしで（引数は「いま作ったパスワード」を見せるときだけ）
   $('#st_out').onclick = askLogout;
