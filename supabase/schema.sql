@@ -858,7 +858,7 @@ begin
   if cfgv('link_url') = '' or cfgv('link_token') = '' then return jsonb_build_object('ok', false, 'error', '点検管理とまだつながっていません'); end if;
   begin
     -- 相手が止まっていても、こちらの画面を待たせない（2秒であきらめる）
-    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MSEC', '2000');
+    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', '2000');
     select r.status, r.content into st, body from extensions.http(('POST', cfgv('link_url') || '/rest/v1/rpc/link_schedules',
       array[extensions.http_header('apikey', cfgv('link_key'))], 'application/json',
       jsonb_build_object('p_token', cfgv('link_token'), 'p_from', p_from, 'p_to', p_to)::text)::extensions.http_request) r;
