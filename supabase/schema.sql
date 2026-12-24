@@ -830,12 +830,53 @@ do $$ declare t text; begin
   end loop;
 end $$;
 
+-- ---------- 点検管理（別アプリ・別Supabase）と、予定だけをお互いに見る（2026-12-24〜） ----------
+-- link_events  … 点検管理のデータベースから呼ばれる窓口。合言葉が合うときだけ予定を返す
+-- tenken_events … この画面から呼ぶ。点検管理のデータベースへ予定を読みに行く（社内だけ。外注は不可）
+-- どちらも読むだけ。非公開の予定・場所・メモは渡さない。相手の住所・公開用キー・合言葉は cfg の link_url / link_key / link_token（値はここに書かない）
+create extension if not exists http with schema extensions;
+create or replace function link_events(p_token text, p_from date, p_to date) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if length(coalesce(p_token, '')) < 32 or p_token <> cfgv('link_token') then return jsonb_build_object('ok', false, 'error', 'not_allowed'); end if;
+  if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > 62 then return jsonb_build_object('ok', false, 'error', 'bad_range'); end if;
+  return jsonb_build_object('ok', true, 'events', (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', e.id::text, 'title', coalesce(nullif(e."件名", ''), nullif(e."現場名", ''), '（件名なし）'), 'site', e."現場名",
+      'type', case when '検査' = any(e."参加者") then '検査' else '' end,
+      'd1', to_char(e."開始", 'YYYY-MM-DD'), 'd2', to_char(e."終了", 'YYYY-MM-DD'),
+      't1', case when e."終日" then '' else to_char(e."開始", 'HH24:MI') end, 't2', case when e."終日" then '' else to_char(e."終了", 'HH24:MI') end,
+      -- 「検査」は人ではないので外す。不参加と答えた人も外す
+      'people', (select coalesce(jsonb_agg(m order by o), '[]') from unnest(e."参加者") with ordinality t(m, o) where m <> '検査' and coalesce(e."回答" ->> m, '') <> 'no')
+    ) order by e."開始", e.id), '[]')
+    from events e where e."開始" < p_to and e."終了" >= p_from and not e."非公開" and not ('会社休日' = any(e."参加者"))));
+end $$;
+create or replace function tenken_events(p_pw text, p_from date, p_to date) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a jsonb := _auth_try(p_pw); st int; body text; v jsonb;
+begin
+  if a ->> 'role' = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
+  if a ->> 'role' = 'worker' then return jsonb_build_object('ok', false, 'error', '点検の予定は表示できません'); end if;
+  if cfgv('link_url') = '' or cfgv('link_token') = '' then return jsonb_build_object('ok', false, 'error', '点検管理とまだつながっていません'); end if;
+  begin
+    -- 相手が止まっていても、こちらの画面を待たせない（2秒であきらめる）
+    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MSEC', '2000');
+    select r.status, r.content into st, body from extensions.http(('POST', cfgv('link_url') || '/rest/v1/rpc/link_schedules',
+      array[extensions.http_header('apikey', cfgv('link_key'))], 'application/json',
+      jsonb_build_object('p_token', cfgv('link_token'), 'p_from', p_from, 'p_to', p_to)::text)::extensions.http_request) r;
+    if st = 200 then v := body::jsonb; end if;
+  exception when others then v := null;
+  end;
+  if v is null or coalesce((v ->> 'ok')::boolean, false) is not true then return jsonb_build_object('ok', false, 'error', '点検管理の予定を読めませんでした'); end if;
+  return jsonb_build_object('ok', true, 'events', v -> 'events');
+end $$;
+
 -- ---------- 呼べる関数を絞る ----------
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function users() to anon;
 grant execute on function load(text, text) to anon;
 grant execute on function whoami(text, text) to anon;
 grant execute on function act(text, text, text, jsonb) to anon;
+grant execute on function link_events(text, date, date) to anon; -- 守っているのは合言葉（点検管理のデータベースから呼ばれる）
+grant execute on function tenken_events(text, date, date) to anon;
 grant execute on function gas_sites(text) to anon;
 grant execute on function gas_import(text, jsonb, jsonb, text, text) to anon;
 grant execute on function gas_files(text) to anon;
