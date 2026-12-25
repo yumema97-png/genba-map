@@ -881,6 +881,8 @@ create table if not exists nippo (
   "名前" text not null, "日付" date not null, "行" jsonb not null default '[]',
   "提出日時" timestamp not null, "更新日時" timestamp not null, primary key ("名前", "日付")
 );
+-- 文＝1日のまとめ（営業部。2026-12-24〜）。営業部は「行」が訪問先で、時刻はなくてもよい
+alter table nippo add column if not exists "文" text not null default '';
 create index if not exists nippo_day on nippo ("日付");
 alter table nippo enable row level security;
 revoke all on nippo from public, anon, authenticated;
@@ -896,13 +898,15 @@ begin
   if a ->> 'role' = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
   if a ->> 'role' = 'worker' then return jsonb_build_object('ok', false, 'error', '日報は表示できません'); end if;
   if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > 100 then return jsonb_build_object('ok', false, 'error', '期間が正しくありません'); end if;
-  return jsonb_build_object('ok', true, 'rows', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行",
+  return jsonb_build_object('ok', true, 'rows', (select coalesce(jsonb_agg(jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行", 'note', "文",
     'at', to_char("提出日時", 'YYYY-MM-DD"T"HH24:MI:SS'), 'upd', to_char("更新日時", 'YYYY-MM-DD"T"HH24:MI:SS')) order by "日付", "名前"), '[]')
     from nippo where "日付" >= p_from and "日付" < p_to));
 end $$;
 
 -- p_items が null なら取り消し（消す）。p_base＝画面が持っている更新日時（まだ無ければ ''）。違えば、ほかの端末で直されているので止める
-create or replace function nippo_save(p_pw text, p_date date, p_items jsonb, p_base text) returns jsonb language plpgsql security definer set search_path = public as $$
+-- p_note＝1日のまとめ。null（業務部の画面）なら今の文はそのままで、時刻は必ず要る。null でなければ（営業部の画面）時刻はなくてよく、文があれば行は0件でもよい
+drop function if exists nippo_save(text, date, jsonb, text);
+create or replace function nippo_save(p_pw text, p_date date, p_items jsonb, p_base text, p_note text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a jsonb := _auth_try(p_pw); u text := a ->> 'name'; cur text; x jsonb; m1 int; m2 int; res jsonb := '[]'; ts timestamp := _now();
 begin
   if a ->> 'role' = '' then return jsonb_build_object('ok', false, 'error', a ->> 'error'); end if;
@@ -915,11 +919,15 @@ begin
     delete from nippo where "名前" = u and "日付" = p_date;
     return jsonb_build_object('ok', true);
   end if;
-  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 30 then return jsonb_build_object('ok', false, 'error', '現場を1件以上（30件まで）入れてください'); end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 30 or (jsonb_array_length(p_items) = 0 and btrim(coalesce(p_note, '')) = '') then return jsonb_build_object('ok', false, 'error', case when p_note is null then '現場を1件以上（30件まで）入れてください' else '訪問先（30件まで）か、1日のまとめを入れてください' end); end if;
+  if length(p_note) > 4000 then return jsonb_build_object('ok', false, 'error', '1日のまとめは4000文字までです'); end if;
   for x in select value from jsonb_array_elements(p_items) loop
-    if _t(x, 't1') !~ '^\d\d:[0-5]\d$' or _t(x, 't2') !~ '^\d\d:[0-5]\d$' then return jsonb_build_object('ok', false, 'error', '時刻を入れてください'); end if;
+    if p_note is not null and _t(x, 't2') = '' and (_t(x, 't1') = '' or _t(x, 't1') ~ '^([01]\d|2\d|3[0-3]):[0-5]\d$') then null; -- 営業部：時刻なし、または始まりだけ
+    elsif _t(x, 't1') !~ '^\d\d:[0-5]\d$' or _t(x, 't2') !~ '^\d\d:[0-5]\d$' then return jsonb_build_object('ok', false, 'error', '時刻を入れてください');
+    else
     m1 := split_part(_t(x, 't1'), ':', 1)::int * 60 + split_part(_t(x, 't1'), ':', 2)::int; m2 := split_part(_t(x, 't2'), ':', 1)::int * 60 + split_part(_t(x, 't2'), ':', 2)::int;
     if m2 <= m1 or m2 > 34 * 60 then return jsonb_build_object('ok', false, 'error', '終わりの時刻は、始まりより後にしてください'); end if;
+    end if;
     if _t(x, 'site') = '' or length(_t(x, 'site')) > 80 then return jsonb_build_object('ok', false, 'error', '現場名を入れてください（80文字まで）'); end if;
     if length(_t(x, 'memo')) > 1000 then return jsonb_build_object('ok', false, 'error', '内容は1000文字までです'); end if;
     res := res || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('t1', _t(x, 't1'), 't2', _t(x, 't2'), 'site', _t(x, 'site'), 'memo', _t(x, 'memo'),
@@ -927,8 +935,9 @@ begin
   end loop;
   -- 続けて直しても更新日時が必ず変わるようにする（秒までしか持たないので）
   if cur is not null and ts <= cur::timestamp then ts := cur::timestamp + interval '1 second'; end if;
-  insert into nippo values (u, p_date, res, ts, ts) on conflict ("名前", "日付") do update set "行" = excluded."行", "更新日時" = excluded."更新日時";
-  return jsonb_build_object('ok', true, 'row', (select jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行",
+  insert into nippo ("名前", "日付", "行", "提出日時", "更新日時", "文") values (u, p_date, res, ts, ts, btrim(coalesce(p_note, '')))
+    on conflict ("名前", "日付") do update set "行" = excluded."行", "更新日時" = excluded."更新日時", "文" = case when p_note is null then nippo."文" else excluded."文" end;
+  return jsonb_build_object('ok', true, 'row', (select jsonb_build_object('name', "名前", 'd', to_char("日付", 'YYYY-MM-DD'), 'items', "行", 'note', "文",
     'at', to_char("提出日時", 'YYYY-MM-DD"T"HH24:MI:SS'), 'upd', to_char("更新日時", 'YYYY-MM-DD"T"HH24:MI:SS')) from nippo where "名前" = u and "日付" = p_date));
 end $$;
 
@@ -941,7 +950,7 @@ grant execute on function act(text, text, text, jsonb) to anon;
 grant execute on function link_events(text, date, date) to anon; -- 守っているのは合言葉（点検管理のデータベースから呼ばれる）
 grant execute on function tenken_events(text, date, date) to anon;
 grant execute on function nippo_list(text, date, date) to anon;
-grant execute on function nippo_save(text, date, jsonb, text) to anon;
+grant execute on function nippo_save(text, date, jsonb, text, text) to anon;
 grant execute on function gas_sites(text) to anon;
 grant execute on function gas_import(text, jsonb, jsonb, text, text) to anon;
 grant execute on function gas_files(text) to anon;
